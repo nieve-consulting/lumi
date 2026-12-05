@@ -1,7 +1,7 @@
 export const projectsTypeDefs = /* GraphQL */ `
   type Query {
-    "Projects with their content in the language, English by default, and their nested records too: one with no translation in it, or an outdated one (English changed after it was saved), is returned in English. missingLanguage keeps those with content left to translate into it: the project has no translation in it, not even a draft, or one of its team member contributions with English text has none. Only published projects unless includeUnpublished"
-    projects(language: String, missingLanguage: String, includeUnpublished: Boolean = false): [Project]
+    "Projects with their content in the language, English by default, and their nested records too: one with no translation in it, or an outdated one (English changed after it was saved), is returned in English. missingLanguage keeps those with content left to translate into it: the project has no translation in it, not even a draft, or one of its team member contributions with English text has none. Only published projects unless includeUnpublished. featured true keeps only featured projects, false only those that are not; omitted, both"
+    projects(language: String, missingLanguage: String, includeUnpublished: Boolean = false, featured: Boolean): [Project]
     "The project with its content in the language, English by default, as projects returns it. An unpublished project is not found unless includeUnpublished"
     project(id: ID!, language: String, includeUnpublished: Boolean = false): Project
     "The project with its content in the language, English by default, as projects returns it. An unpublished project is not found unless includeUnpublished"
@@ -50,6 +50,8 @@ export const projectsTypeDefs = /* GraphQL */ `
     description: String
     "Approved for external disclosure"
     published: Boolean!
+    "Picked by the team to showcase, such as on a website's home page. Shared by every language. Unpublished projects are only returned with includeUnpublished, so the public never sees one as featured"
+    featured: Boolean!
     "The project's client, or null when it is unpublished unless includeUnpublished"
     client(includeUnpublished: Boolean = false): Client
     "Contributions of published team members; includeUnpublished adds those of unpublished ones, such as people who left the business"
@@ -92,6 +94,8 @@ export const projectsTypeDefs = /* GraphQL */ `
     type: String
     client_id: ID
     published: Boolean
+    "Picked to showcase; omitted leaves it as it is, and a new project is not featured. Saved only in English, as it is shared by every language"
+    featured: Boolean
   }
 
   input ProjectTeamMemberInput {

@@ -46,6 +46,7 @@ async function getProject(id: string) {
           type
           image_key
           published
+          featured
           translations {
             language
             name

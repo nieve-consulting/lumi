@@ -25,8 +25,14 @@ function toProject(project: LocalizedProject, requested_language: Language) {
   }
 }
 
-async function getProjects(context: Context, language: Language, missingLanguage: Language | undefined, includeUnpublished: boolean) {
-  const projects = await context.dataSources.db.getProjects(missingLanguage, includeUnpublished)
+async function getProjects(
+  context: Context,
+  language: Language,
+  missingLanguage: Language | undefined,
+  includeUnpublished: boolean,
+  featured: boolean | undefined
+) {
+  const projects = await context.dataSources.db.getProjects(missingLanguage, includeUnpublished, featured)
   return (await context.dataSources.db.localize("project", projects, currentContent(language))).map((project) => toProject(project, language))
 }
 
@@ -110,8 +116,8 @@ async function linkUploadToProjectImage(projectId: string, key: string, context:
 
 export const projectsResolvers: Resolvers = {
   Query: {
-    projects: async (_, { language, missingLanguage, includeUnpublished }, context) =>
-      getProjects(context, parseLanguage(language), parseOptionalLanguage(missingLanguage), includeUnpublished ?? false),
+    projects: async (_, { language, missingLanguage, includeUnpublished, featured }, context) =>
+      getProjects(context, parseLanguage(language), parseOptionalLanguage(missingLanguage), includeUnpublished ?? false, featured ?? undefined),
     project: async (_, { id, language, includeUnpublished }, context) =>
       getProject(id, context, parseLanguage(language), includeUnpublished ?? false),
     projectBySlug: async (_, { url_slug, language, includeUnpublished }, context) =>
