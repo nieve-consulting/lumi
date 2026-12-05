@@ -9,7 +9,7 @@ import { and, eq, isNull } from "drizzle-orm"
 
 import { isAuthConfigured, mcpConfig, SCOPES, SUPPORTED_SCOPES, type Scope } from "../config"
 import { BodyTooLargeError, cookie, json, oauthError, readCookie, readForm, readText, redirect, SOURCE_IP_HEADER } from "../http"
-import { InvalidClientError, isAllowedRedirectUri, registerClient, registrationSchema, resolveClient } from "./clients"
+import { InvalidClientError, isAllowedRedirectUri, isRegisteredRedirectUri, registerClient, registrationSchema, resolveClient } from "./clients"
 import { hashToken, pkceChallenge, pkceMatches, randomToken, safeEqual, sign, verify } from "./crypto"
 import { teamPermissions as googleTeamPermissions, MembershipCheckError } from "./directory"
 import { exchangeGoogleCode, googleAuthorizationUrl, isAllowedDomain } from "./google"
@@ -106,7 +106,7 @@ async function authorize(db: DbType, url: URL) {
   } catch (error) {
     return errorPage(error instanceof InvalidClientError ? error.message : "The client could not be verified.")
   }
-  if (!client.redirectUris.includes(redirectUri) || !isAllowedRedirectUri(redirectUri)) {
+  if (!isRegisteredRedirectUri(client, redirectUri) || !isAllowedRedirectUri(redirectUri)) {
     return errorPage("The redirect URI is not registered for this client or is not allowed.")
   }
 

@@ -11,7 +11,8 @@ import { randomToken } from "./crypto"
 // - Client ID Metadata Documents (preferred, used by ChatGPT): the client_id is an https URL serving the client's metadata,
 //   fetched from public addresses only and cached briefly.
 // - Dynamic Client Registration, kept for clients without CIMD support: registrations are stored in oauth_clients.
-// Redirect URIs must match a registered one exactly and are limited to MCP_ALLOWED_REDIRECT_ORIGINS when it is set.
+// Redirect URIs must match a registered one exactly, loopback ones on any port, and are limited to MCP_ALLOWED_REDIRECT_ORIGINS
+// when it is set.
 
 export interface OAuthClient {
   clientId: string
@@ -60,6 +61,36 @@ export function isAllowedRedirectUri(value: string) {
   if (url.protocol !== "https:") return false
 
   return mcpConfig.allowedRedirectOrigins.length === 0 || mcpConfig.allowedRedirectOrigins.includes(url.origin)
+}
+
+function parseUrl(value: string) {
+  try {
+    return new URL(value)
+  } catch {
+    return null
+  }
+}
+
+// Whether the client registered the redirect URI of a request. It must be one of the client's exactly, except for its port when
+// it is a loopback one: a client running on the user's computer listens on a port it picks when the sign-in starts, so it
+// registers the URI with no port or with another one (RFC 8252, section 7.3)
+export function isRegisteredRedirectUri(client: OAuthClient, redirectUri: string) {
+  if (client.redirectUris.includes(redirectUri)) return true
+
+  const requested = parseUrl(redirectUri)
+  if (!requested || !isLoopback(requested)) return false
+
+  return client.redirectUris.some((value) => {
+    const registered = parseUrl(value)
+
+    return (
+      !!registered &&
+      isLoopback(registered) &&
+      registered.hostname === requested.hostname &&
+      registered.pathname === requested.pathname &&
+      registered.search === requested.search
+    )
+  })
 }
 
 const metadataDocumentSchema = z.object({
