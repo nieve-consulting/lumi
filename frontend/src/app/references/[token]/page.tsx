@@ -27,7 +27,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function SharedReferencePage({ params }: Props) {
   const { token } = await params
-  const [reference, settings] = await Promise.all([fetchSharedReference(token), getBusiness()])
+  const [reference, settings] = await Promise.all([fetchSharedReference(token), getBusiness().catch(() => null)])
   // Unknown, revoked or malformed: not-found.tsx says the link is no longer valid
   if (!reference) notFound()
   const business = toBusiness(settings ?? UNSET_BUSINESS)

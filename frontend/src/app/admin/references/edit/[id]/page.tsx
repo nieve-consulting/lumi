@@ -40,6 +40,7 @@ async function getReference(id: string): Promise<Reference> {
           photo_key
           published
           featured
+          updated_at
           approval {
             status
             approved_at

@@ -18,6 +18,7 @@ export const SHARED_REFERENCE_FIELDS = gql`
     photo_url
     approved
     approved_at
+    edited_since_approval
     photo_upload_available
   }
 `

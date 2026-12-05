@@ -1,5 +1,13 @@
 import { randomUUID } from "node:crypto"
-import { DeleteObjectCommand, GetObjectCommand, HeadBucketCommand, PutObjectCommand, S3Client, type S3ClientConfig } from "@aws-sdk/client-s3"
+import {
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadBucketCommand,
+  HeadObjectCommand,
+  PutObjectCommand,
+  S3Client,
+  type S3ClientConfig,
+} from "@aws-sdk/client-s3"
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner"
 import { GraphQLError } from "graphql"
 
@@ -176,6 +184,17 @@ export default class S3Source {
       const response = await getClient().send(new GetObjectCommand({ Bucket: requireBucket(), Key: key }))
       if (!response.Body) return null
       return { body: await response.Body.transformToByteArray(), contentType: response.ContentType }
+    } catch (error) {
+      if (isNotFound(error)) return null
+      throw error
+    }
+  }
+
+  // The stored file's size in bytes, or null when the storage has nothing under the key. Reads the file's metadata only
+  async getFileSize(key: string): Promise<number | null> {
+    try {
+      const response = await getClient().send(new HeadObjectCommand({ Bucket: requireBucket(), Key: key }))
+      return response.ContentLength ?? null
     } catch (error) {
       if (isNotFound(error)) return null
       throw error

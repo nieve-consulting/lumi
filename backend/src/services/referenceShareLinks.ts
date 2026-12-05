@@ -63,6 +63,8 @@ export type SharedReferenceInput = z.input<typeof sharedReferenceRules>
 export interface SharedReference extends PersonFields {
   // When the person approved it through this link, which then only shows it read-only
   approved_at: Date | null
+  // Approved through this link, and the team changed the person's fields since, so they no longer read as approved
+  edited_since_approval: boolean
 }
 
 // Why a share link can't be used: unknown or revoked (told apart from nothing, so a token reveals nothing), or approved
@@ -156,17 +158,20 @@ export async function createReferenceShareLink(db: DbType, referenceId: string) 
   })
 }
 
-// Revokes the reference's share link, active or approved. Whether it had one
-export async function revokeReferenceShareLink(db: Queryable, referenceId: string) {
-  const [reference] = await db.select({ id: references.id }).from(references).where(eq(references.id, referenceId))
-  if (!reference) throw notFound("reference", referenceId)
+// Revokes the reference's share link, active or approved. Whether it had one. Locks the reference first, so an approval
+// under way finishes before: the team then reads the reference as approved, rather than take the link for revoked in time
+export async function revokeReferenceShareLink(db: DbType, referenceId: string) {
+  return db.transaction(async (tx) => {
+    const [reference] = await tx.select({ id: references.id }).from(references).where(eq(references.id, referenceId)).for("update")
+    if (!reference) throw notFound("reference", referenceId)
 
-  const revoked = await db
-    .update(referenceShareLinks)
-    .set({ revoked_at: new Date() })
-    .where(and(eq(referenceShareLinks.reference_id, referenceId), isNull(referenceShareLinks.revoked_at)))
-    .returning({ id: referenceShareLinks.id })
-  return revoked.length > 0
+    const revoked = await tx
+      .update(referenceShareLinks)
+      .set({ revoked_at: new Date() })
+      .where(and(eq(referenceShareLinks.reference_id, referenceId), isNull(referenceShareLinks.revoked_at)))
+      .returning({ id: referenceShareLinks.id })
+    return revoked.length > 0
+  })
 }
 
 // Reads and writes through a link
@@ -182,6 +187,8 @@ async function findLink(db: Queryable, token: string, { lock = false } = {}) {
   return link
 }
 
+// The reference as the link shows it. An approved link's approval is the reference's latest, as approving again takes a new
+// link, which revokes this one; so the reference's approved version tells whether the team edited it since
 async function readShared(db: Queryable, referenceId: string, approved_at: Date | null): Promise<SharedReference | undefined> {
   const [row] = await db
     .select({
@@ -189,6 +196,7 @@ async function readShared(db: Queryable, referenceId: string, approved_at: Date 
       company: references.company,
       linkedin_url: references.linkedin_url,
       photo_key: references.photo_key,
+      approved_version: references.approved_version,
       position: referenceTranslations.position,
       text: referenceTranslations.text,
     })
@@ -196,7 +204,9 @@ async function readShared(db: Queryable, referenceId: string, approved_at: Date 
     .leftJoin(referenceTranslations, englishTranslation)
     .where(eq(references.id, referenceId))
   if (!row) return undefined
-  return { ...row, position: row.position ?? "", text: row.text ?? "", approved_at }
+  const { approved_version, ...fields } = { ...row, position: row.position ?? "", text: row.text ?? "" }
+  const edited_since_approval = approved_at !== null && approved_version !== null && approved_version !== approvedVersionOf(fields)
+  return { ...fields, approved_at, edited_since_approval }
 }
 
 // The reference the token's link opens, approved or not, or undefined for an unknown or revoked token

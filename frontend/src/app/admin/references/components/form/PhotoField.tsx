@@ -14,6 +14,8 @@ interface IProps {
   savedUrl?: string | null
   // The hint while no photo is picked or removed
   defaultHint?: string
+  // The largest file that can be picked, if limited, e.g. on the share link page
+  maxBytes?: number
   // A newly picked photo, uploaded when saving
   picked?: File
   // The saved photo is to be removed when saving
@@ -33,6 +35,7 @@ export default function PhotoField({
   savedKey,
   savedUrl,
   defaultHint = "A square photo of the person quoted works best.",
+  maxBytes,
   picked,
   removed,
   onPick,
@@ -104,6 +107,10 @@ export default function PhotoField({
               if (!file) return
               if (!isUploadImageType(file.type)) {
                 setError("Pick a JPEG, PNG, WebP, GIF or AVIF image.")
+                return
+              }
+              if (maxBytes !== undefined && file.size > maxBytes) {
+                setError(`Pick an image of at most ${Math.floor(maxBytes / (1024 * 1024))} MB.`)
                 return
               }
               setError(undefined)

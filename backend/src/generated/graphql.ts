@@ -836,7 +836,7 @@ export type Mutation = {
   updateProject?: Maybe<Scalars['Boolean']['output']>;
   /** Saves the contributions' descriptions in the language, English by default. English also saves their dates; other languages leave English and the dates as they are */
   updateProjectTeamMember?: Maybe<Scalars['Boolean']['output']>;
-  /** Saves the reference's content in the language, English by default. English also saves its shared fields and project links; other languages leave English, the shared fields and the links as they are */
+  /** Saves the reference's content in the language, English by default. English also saves its shared fields and project links; other languages leave English, the shared fields and the links as they are. With expectedUpdatedAt, the reference's updated_at as last read, the save fails with CONFLICT if the reference changed since, e.g. through a share link */
   updateReference?: Maybe<Scalars['Boolean']['output']>;
   /** Replaces every resume setting. Fails with BAD_USER_INPUT listing the problems. Admins only */
   updateResumeSettings: ResumeSettings;
@@ -1175,6 +1175,7 @@ export type MutationUpdateProjectTeamMemberArgs = {
 
 
 export type MutationUpdateReferenceArgs = {
+  expectedUpdatedAt?: InputMaybe<Scalars['String']['input']>;
   id: Scalars['ID']['input'];
   input: ReferenceInput;
   language?: InputMaybe<Scalars['String']['input']>;
@@ -1839,6 +1840,8 @@ export type SharedReference = {
   /** When the person approved it through this link; null if they didn't */
   approved_at?: Maybe<Scalars['String']['output']>;
   company: Scalars['String']['output'];
+  /** Approved through this link, and the team changed the name, position, company, quote, LinkedIn profile or photo since, so the fields shown are no longer the ones approved */
+  edited_since_approval: Scalars['Boolean']['output'];
   linkedin_url?: Maybe<Scalars['String']['output']>;
   name: Scalars['String']['output'];
   /** Whether this installation has media storage, so the page can offer photo upload */
@@ -3124,6 +3127,7 @@ export type SharedReferenceResolvers<ContextType = Context, ParentType extends R
   approved?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   approved_at?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   company?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  edited_since_approval?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   linkedin_url?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   photo_upload_available?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;

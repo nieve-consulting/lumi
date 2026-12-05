@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import type { SharedReference } from "@/generated/graphql"
 import { zodResolver } from "@hookform/resolvers/zod"
+import { MAX_SHARED_PHOTO_BYTES } from "@lumi/shared-contracts/media"
 import { CircleCheck } from "lucide-react"
 import { DateTime } from "luxon"
 import { useForm, useWatch } from "react-hook-form"
@@ -107,6 +108,8 @@ function ReviewForm({ token, reference, businessName, onReference, onInvalid, on
   const [message, setMessage] = useState<{ kind: "saved" | "error"; text: string }>()
   // The picked photo's preview, for the reference preview. It shows only while that file is still the picked one
   const [pickedPreview, setPickedPreview] = useState<{ file: File; src: string }>()
+  // Set as soon as a save starts, so a second click before the buttons disable saves nothing twice
+  const saving = useRef(false)
 
   const [name, position, company, text, linkedinUrl, photo, removePhoto] = useWatch({
     control: form.control,
@@ -160,12 +163,22 @@ function ReviewForm({ token, reference, businessName, onReference, onInvalid, on
   }
 
   async function persist(data: SharedReferenceFormSchema, approve: boolean) {
+    if (saving.current) return
+    saving.current = true
     setPending(approve ? "approve" : "save")
     setMessage(undefined)
     let photoSaved = false
     try {
       const photo = await savePhoto(data)
-      if (photo && !photo.ok) return refused(photo)
+      if (photo && !photo.ok) {
+        if (!("photoSaved" in photo && photo.photoSaved)) return refused(photo)
+        // Saved, though the reference couldn't be read again: not picked or removed any more, so trying again doesn't
+        // save it twice
+        if (data.remove_photo && !data.photo) onReference({ ...reference, photo_url: null })
+        form.setValue("photo", undefined)
+        form.setValue("remove_photo", false)
+        return refused(photo, true)
+      }
       if (photo) {
         // Saved: the form keeps the other edits until they are
         onReference(photo.reference)
@@ -189,6 +202,7 @@ function ReviewForm({ token, reference, businessName, onReference, onInvalid, on
       console.error("Saving the reference failed", error)
       refused(UNREACHABLE, photoSaved)
     } finally {
+      saving.current = false
       setPending(undefined)
       setConfirming(false)
     }
@@ -228,7 +242,7 @@ function ReviewForm({ token, reference, businessName, onReference, onInvalid, on
           {/* The form's own messages explain the problems, rather than the browser's for the URL field */}
           <form
             noValidate
-            onSubmit={form.handleSubmit((data) => persist(data, false))}
+            onSubmit={(event) => form.handleSubmit((data) => persist(data, false))(event)}
             className="space-y-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
             aria-label="Your reference"
           >
@@ -236,6 +250,7 @@ function ReviewForm({ token, reference, businessName, onReference, onInvalid, on
               <PhotoField
                 savedUrl={reference.photo_url}
                 defaultHint="A square photo of you works best."
+                maxBytes={MAX_SHARED_PHOTO_BYTES}
                 picked={values.photo}
                 removed={values.remove_photo}
                 disabled={busy}
@@ -372,7 +387,7 @@ function ReviewForm({ token, reference, businessName, onReference, onInvalid, on
               state={pending === "approve" ? LoadingButtonState.Loading : LoadingButtonState.Idle}
               text="Approve and publish"
               loadingText="Approving..."
-              onClick={form.handleSubmit((data) => persist(data, true))}
+              onClick={(event) => form.handleSubmit((data) => persist(data, true))(event)}
             />
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -408,7 +423,9 @@ function ApprovedReference({ reference, businessName, contact, approvedHere }: A
         <p className="mt-2 text-green-900">
           {approvedHere === "earlier" && "It was already approved, so this link no longer accepts changes. "}
           {reference.approved_at && `Approved on ${formatDate(reference.approved_at)}. `}
-          {businessName || "The team"} can now show it publicly as below. To change it,{" "}
+          {reference.edited_since_approval
+            ? `${businessName || "The team"} has changed it since you approved it, so it now reads as below rather than as you approved it. To ask about the changes or change it,`
+            : `${businessName || "The team"} can now show it publicly as below. To change it,`}{" "}
           {contact ? (
             <a href={contact} className="underline">
               contact {owner}

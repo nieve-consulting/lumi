@@ -84,6 +84,8 @@ export const referencesTypeDefs = /* GraphQL */ `
     approved: Boolean!
     "When the person approved it through this link; null if they didn't"
     approved_at: String
+    "Approved through this link, and the team changed the name, position, company, quote, LinkedIn profile or photo since, so the fields shown are no longer the ones approved"
+    edited_since_approval: Boolean!
     "Whether this installation has media storage, so the page can offer photo upload"
     photo_upload_available: Boolean!
   }
@@ -133,8 +135,8 @@ export const referencesTypeDefs = /* GraphQL */ `
   type Mutation {
     "Creates the reference in English"
     createReference(input: ReferenceInput!): ID
-    "Saves the reference's content in the language, English by default. English also saves its shared fields and project links; other languages leave English, the shared fields and the links as they are"
-    updateReference(id: ID!, input: ReferenceInput!, language: String): Boolean
+    "Saves the reference's content in the language, English by default. English also saves its shared fields and project links; other languages leave English, the shared fields and the links as they are. With expectedUpdatedAt, the reference's updated_at as last read, the save fails with CONFLICT if the reference changed since, e.g. through a share link"
+    updateReference(id: ID!, input: ReferenceInput!, language: String, expectedUpdatedAt: String): Boolean
     "Deletes the reference, its links to projects and its photo"
     deleteReference(id: ID!): Boolean
     "Sets the reference's photo to an upload, deleting the photo it replaces"

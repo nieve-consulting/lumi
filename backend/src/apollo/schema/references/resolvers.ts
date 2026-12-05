@@ -1,6 +1,7 @@
 import { isMediaStorageConfigured } from "@/apollo/sources/s3Source"
 import type { Context } from "@/apollo/types"
 import { ReferenceApprovalStatus, Resolvers } from "@/generated/graphql"
+import { ServiceError } from "@/services/errors"
 import { mediaUrl } from "@/services/media"
 import { isoOrNull } from "@/services/records"
 import {
@@ -13,12 +14,14 @@ import {
   revokeReferenceShareLink,
   saveSharedReference,
   ShareLinkError,
+  type ReferenceApproval,
   type SharedReference,
   type SharedReferenceInput,
 } from "@/services/referenceShareLinks"
 import { currentContent, type LocalizedContent, type RecordTranslation } from "@/services/translations"
 import type { references } from "@db/schema"
 import type { Language } from "@lumi/shared-contracts/language"
+import { MAX_SHARED_PHOTO_BYTES } from "@lumi/shared-contracts/media"
 import { GraphQLError } from "graphql"
 
 import { translationsForGraphQL } from "../translations"
@@ -124,10 +127,30 @@ const STATUSES = {
   PUBLISHED: ReferenceApprovalStatus.Published,
 } as const
 
+// The approvals a request asks for, read together: a query's references ask for theirs in one pass, so they wait for the next
+// tick and are read in a single query, as DataLoader batches
+const approvalBatches = new WeakMap<Context, { ids: string[]; loaded: Promise<Map<string, ReferenceApproval>> }>()
+
+function loadApproval(id: string, context: Context) {
+  let batch = approvalBatches.get(context)
+  if (!batch) {
+    const ids: string[] = []
+    const loaded = new Promise<void>((resolve) => process.nextTick(resolve)).then(() => {
+      // Later asks start a new batch
+      approvalBatches.delete(context)
+      return loadReferenceApprovals(context.drizzle, [...new Set(ids)])
+    })
+    batch = { ids, loaded }
+    approvalBatches.set(context, batch)
+  }
+  batch.ids.push(id)
+  return batch.loaded.then((approvals) => approvals.get(id))
+}
+
 // The reference's approval. Its English content and share link are read apart from the reference's content, which may be in
 // another language
 async function getApproval(id: string, context: Context) {
-  const approval = (await loadReferenceApprovals(context.drizzle, [id])).get(id)
+  const approval = await loadApproval(id, context)
   if (!approval) throw notFound()
   return {
     ...approval,
@@ -185,6 +208,7 @@ function toSharedReference(reference: SharedReference) {
     photo_url: mediaUrl(reference.photo_key, { w: 200, h: 200 }),
     approved: reference.approved_at !== null,
     approved_at: isoOrNull(reference.approved_at),
+    edited_since_approval: reference.edited_since_approval,
     photo_upload_available: isMediaStorageConfigured(),
   }
 }
@@ -203,8 +227,17 @@ async function createSharedUpload(token: string, contentType: string, context: C
   return createImageUpload(context, contentType)
 }
 
-// The photo it replaced goes once the reference no longer uses it
+// The upload must hold a file of at most MAX_SHARED_PHOTO_BYTES: a signed upload URL takes a file of any size, and anyone
+// holding the link can use one. The photo it replaced goes once the reference no longer uses it
 async function linkSharedPhoto(token: string, key: string, context: Context) {
+  await throughShareLink(() => assertEditableShareLink(context.drizzle, token))
+  const size = UUID.test(key) ? await context.dataSources.s3.getFileSize(key) : null
+  if (size === null) throw new GraphQLError("This photo upload can't be used. Upload the photo again.", { extensions: { code: "BAD_USER_INPUT" } })
+  if (size > MAX_SHARED_PHOTO_BYTES) {
+    throw new GraphQLError(`The photo is larger than ${MAX_SHARED_PHOTO_BYTES / (1024 * 1024)} MB. Pick a smaller one.`, {
+      extensions: { code: "BAD_USER_INPUT" },
+    })
+  }
   const { replaced } = await throughShareLink(() => linkSharedReferencePhoto(context.drizzle, token, key))
   if (replaced && replaced !== key) await deleteUploadedFile(context, replaced)
   return true
@@ -241,13 +274,16 @@ export const referenceResolvers: Resolvers = {
         asGraphQLError(error)
       }
     },
-    updateReference: async (_, { id, input, language }, context) => {
+    updateReference: async (_, { id, input, language, expectedUpdatedAt }, context) => {
       const inLanguage = parseLanguage(language)
       checkAdmin.reference(input, inLanguage)
       if (!(await findReference(id, context))) throw notFound()
       try {
-        return await context.dataSources.db.updateReference(id, input, inLanguage)
+        return await context.dataSources.db.updateReference(id, input, inLanguage, expectedUpdatedAt ?? undefined)
       } catch (error) {
+        if (error instanceof ServiceError && error.code === "conflict") {
+          throw new GraphQLError(error.message, { extensions: { code: "CONFLICT" } })
+        }
         asGraphQLError(error)
       }
     },

@@ -30,7 +30,8 @@ export type SharedReferenceFailure =
   | { ok: false; reason: "invalid" }
   // The link was already approved, so it only shows the reference, as it is now
   | { ok: false; reason: "approved"; reference?: SharedReference }
-  | { ok: false; reason: "input" | "rateLimited" | "failed"; message: string }
+  // photoSaved: the photo was saved, but the reference couldn't be read afterwards
+  | { ok: false; reason: "input" | "rateLimited" | "failed"; message: string; photoSaved?: boolean }
 
 export type SharedReferenceResult = { ok: true; reference: SharedReference } | SharedReferenceFailure
 
@@ -200,7 +201,7 @@ export async function linkSharedReferencePhoto(token: string, key: string): Prom
   } catch (error) {
     return refusalOf(error, token, "Linking a reference photo")
   }
-  return currentReference(token)
+  return currentReference(token, { afterPhotoSave: true })
 }
 
 // Removes the photo and answers with the reference as it is now
@@ -222,14 +223,16 @@ export async function removeSharedReferencePhoto(token: string): Promise<SharedR
   } catch (error) {
     return refusalOf(error, token, "Removing a reference photo")
   }
-  return currentReference(token)
+  return currentReference(token, { afterPhotoSave: true })
 }
 
-async function currentReference(token: string): Promise<SharedReferenceResult> {
+// The reference as it is now. afterPhotoSave: read once the photo was saved, so a failed read says the photo was
+async function currentReference(token: string, { afterPhotoSave = false } = {}): Promise<SharedReferenceResult> {
   try {
     const reference = await fetchSharedReference(token)
     return reference ? { ok: true, reference } : INVALID
   } catch (error) {
-    return refusalOf(error, token, "Reading a reference")
+    const refusal = await refusalOf(error, token, "Reading a reference")
+    return afterPhotoSave && refusal.reason === "failed" ? { ...refusal, photoSaved: true } : refusal
   }
 }

@@ -18,7 +18,8 @@ interface IProps {
   referenceId: string
   // The person quoted
   name: string
-  // Whether the saved reference is published, which decides its status once the link changes
+  // Whether the saved reference is published, which decides its status once the link changes. Read again with the approval
+  // whenever the link changes, as approving through it publishes the reference
   published: boolean
   approval: Approval
 }
@@ -28,28 +29,38 @@ type DialogState = { kind: "replace" } | { kind: "revoke" }
 // The team's side of getting the person quoted to approve their reference: its status, when they approved, and the share link
 // to send them, which the team creates, copies (as often as needed, until it is revoked) and revokes here. Lumi sends nothing
 // itself
-export default function ReferenceApproval({ referenceId, name, published, approval: savedApproval }: IProps) {
+export default function ReferenceApproval({ referenceId, name, published: savedPublished, approval: savedApproval }: IProps) {
   const { toast } = useToast()
   // Kept here as the link changes, so the form around it keeps its unsaved edits rather than reloading
   const [approval, setApproval] = useState(savedApproval)
+  const [published, setPublished] = useState(savedPublished)
   const [dialog, setDialog] = useState<DialogState>()
   const [pending, setPending] = useState(false)
+  // Set as soon as an action starts, so a second click before the buttons disable starts nothing
+  const acting = useRef(false)
   const linkField = useRef<HTMLInputElement>(null)
   const { status, approved_at, edited_after_approval, link_created_at, link_approved, link_token } = approval
   const hasLink = Boolean(link_created_at)
 
   async function create() {
+    if (acting.current) return
+    acting.current = true
     setPending(true)
     try {
       const result = await createReferenceShareLink(referenceId)
       if (!result.ok) throw new Error(result.error)
-      setApproval({
-        ...approval,
-        status: published ? ReferenceApprovalStatus.Published : ReferenceApprovalStatus.AwaitingApproval,
-        link_created_at: result.createdAt,
-        link_approved: false,
-        link_token: result.token,
-      })
+      if (result.state) {
+        setApproval(result.state.approval)
+        setPublished(result.state.published)
+      } else {
+        setApproval({
+          ...approval,
+          status: published ? ReferenceApprovalStatus.Published : ReferenceApprovalStatus.AwaitingApproval,
+          link_created_at: result.createdAt,
+          link_approved: false,
+          link_token: result.token,
+        })
+      }
       setDialog(undefined)
       toast({ title: "Share link created", description: `Copy it and send it to ${name}.` })
       // Once rendered, so the team can copy it right away
@@ -58,27 +69,45 @@ export default function ReferenceApproval({ referenceId, name, published, approv
       setDialog(undefined)
       toast({ variant: "destructive", title: "Couldn't create the link", description: (error as Error).message || "Try again in a moment." })
     } finally {
+      acting.current = false
       setPending(false)
     }
   }
 
   async function revoke() {
+    if (acting.current) return
+    acting.current = true
     setPending(true)
     try {
       const result = await revokeReferenceShareLink(referenceId)
       if (!result.ok) throw new Error(result.error)
-      setApproval({
-        ...approval,
-        status: published ? ReferenceApprovalStatus.Published : ReferenceApprovalStatus.Draft,
-        link_created_at: null,
-        link_approved: false,
-        link_token: null,
-      })
+      if (result.state) {
+        setApproval(result.state.approval)
+        setPublished(result.state.published)
+      } else {
+        setApproval({
+          ...approval,
+          status: published ? ReferenceApprovalStatus.Published : ReferenceApprovalStatus.Draft,
+          link_created_at: null,
+          link_approved: false,
+          link_token: null,
+        })
+      }
       setDialog(undefined)
-      toast({ title: "Share link revoked", description: "Opening it now says the link is no longer valid." })
+      // The person may have approved just before the link stopped working
+      const approvedMeanwhile = result.state?.approval.approved_at && result.state.approval.approved_at !== approval.approved_at
+      toast(
+        approvedMeanwhile
+          ? {
+              title: "Share link revoked",
+              description: `${name} approved the reference before the link stopped working, so it's published. Reload the page to see their changes before editing it.`,
+            }
+          : { title: "Share link revoked", description: "Opening it now says the link is no longer valid." }
+      )
     } catch (error) {
       toast({ variant: "destructive", title: "Couldn't revoke the link", description: (error as Error).message || "Try again in a moment." })
     } finally {
+      acting.current = false
       setPending(false)
     }
   }
@@ -233,6 +262,8 @@ function ShareLinkField({ token, ref }: { token: string; ref: Ref<HTMLInputEleme
           className="font-mono"
           aria-describedby="reference-share-link-hint"
           onFocus={(event) => event.currentTarget.select()}
+          // Inside the reference form, where Enter would submit it
+          onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
         />
         <Button type="button" variant="outline" disabled={!origin} onClick={copy}>
           {copyStatus ? <Check aria-hidden /> : <Copy aria-hidden />} {copyStatus ? "Copied" : "Copy"}
