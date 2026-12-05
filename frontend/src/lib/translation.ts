@@ -68,7 +68,7 @@ async function systemPrompt() {
     ? { businessName: settings.businessName, assistantName: settings.assistantName }
     : { businessName: NEUTRAL_BUSINESS_NAME, assistantName: DEFAULT_ASSISTANT_NAME }
   const owner = possessive(business.businessName)
-  return `You translate the content of ${owner} records: the company, its clients, projects, team members and their work experience, capabilities (skills, specialities or practice areas), and the job openings it recruits for. The team reviews your translation in the admin before ${business.assistantName}, ${owner} AI sales assistant, and ${owner} website show it to prospective clients and job candidates.
+  return `You translate the content of ${owner} records: the company, its clients, projects, team members and their work experience, capabilities (skills, specialities or practice areas), the job openings it recruits for, and client references (quotes from people it worked with). The team reviews your translation in the admin before ${business.assistantName}, ${owner} AI sales assistant, and ${owner} website show it to prospective clients and job candidates.
 
 Translate every field from the source language into the target language:
 - Write natural, professional text, as a native writer at a consultancy would, not a word-for-word translation. Keep the source's meaning, tone and grammatical person (first person "we" or third person).

@@ -14,6 +14,7 @@ import {
   Handshake,
   LayoutDashboard,
   MessageCircle,
+  MessageSquareQuote,
   Users2,
   type LucideIcon,
 } from "lucide-react"
@@ -58,6 +59,8 @@ const navGroups = (labels: SourceLabels): NavGroup[] => [
       { label: labels.projects.plural, href: "/admin/projects", icon: GanttChart, source: "projects" },
       { label: labels.capabilities.plural, href: "/admin/capabilities", icon: Award, source: "capabilities" },
       { label: labels.jobOpenings.plural, href: "/admin/job-openings", icon: BriefcaseBusiness, source: "jobOpenings" },
+      // Not a knowledge source the chatbot uses, so it shows whatever sources are on
+      { label: "References", href: "/admin/references", icon: MessageSquareQuote },
     ],
   },
   {

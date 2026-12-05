@@ -14,6 +14,10 @@ const nextConfig = {
   },
   // Do not generate AGENTS.md and CLAUDE.md in frontend/ when `next dev` detects an AI coding agent
   agentRules: false,
+  experimental: {
+    // Nor the managed upgrade block in AGENTS.md; this also turns off the dev overlay's banner for a vulnerable Next.js version
+    agentUpgrade: false,
+  },
   //reactStrictMode: false,
   async headers() {
     return [

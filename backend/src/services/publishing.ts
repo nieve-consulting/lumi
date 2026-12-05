@@ -1,4 +1,4 @@
-import { clients, jobOpenings, projects, teamMembers } from "@db/schema"
+import { clients, jobOpenings, projects, references, teamMembers } from "@db/schema"
 import { eq } from "drizzle-orm"
 import { z } from "zod"
 
@@ -10,15 +10,17 @@ import { loadTeamJobOpening } from "./jobOpenings"
 import { idempotencyKeyField, runMutation } from "./mutations"
 import { loadTeamProject } from "./projects"
 import { expectedVersionField, idSchema, timestampSchema, versionSchema } from "./records"
+import { loadTeamReference } from "./references"
 import { uuidField } from "./rules"
 import { loadTeamTeamMember } from "./teamMembers"
 import { assertVersion } from "./versions"
 
-// Publishing approves a project, client, team member or job opening for external disclosure: Lumi's website chatbot, the
-// public GraphQL queries and anonymous MCP calls see it from then on (visibility.ts). Unpublishing hides it again everywhere
-// public. Related records keep their own flag
+// Publishing approves a project, client, team member, job opening or reference for external disclosure: Lumi's website
+// chatbot, the public GraphQL queries and anonymous MCP calls see it from then on (visibility.ts), a reference only the public
+// GraphQL queries, as it is no knowledge source. Unpublishing hides it again everywhere public. Related records keep their own
+// flag
 
-export const publishableRecordTypes = ["project", "client", "team_member", "job_opening"] as const
+export const publishableRecordTypes = ["project", "client", "team_member", "job_opening", "reference"] as const
 export type PublishableRecordType = (typeof publishableRecordTypes)[number]
 
 // Each record type's table, loader and name in messages. A job opening is named by its title
@@ -34,6 +36,7 @@ const publishable = {
     },
     label: "job opening",
   },
+  reference: { table: references, load: loadTeamReference, label: "reference" },
 }
 
 // Schemas
@@ -46,8 +49,12 @@ export const publicationSchema = z.object({
   updated_at: timestampSchema,
 })
 
-const recordTypeField = z.enum(publishableRecordTypes).describe("Type of the record: project, client (customer), team_member or job_opening")
-const recordIdField = uuidField("Record id from admin_get_projects, admin_get_clients, admin_get_team_members or admin_get_job_openings")
+const recordTypeField = z
+  .enum(publishableRecordTypes)
+  .describe("Type of the record: project, client (customer), team_member, job_opening or reference")
+const recordIdField = uuidField(
+  "Record id from admin_get_projects, admin_get_clients, admin_get_team_members, admin_get_job_openings or admin_get_references"
+)
 
 export const publishRecordInput = z.object({
   record_type: recordTypeField,

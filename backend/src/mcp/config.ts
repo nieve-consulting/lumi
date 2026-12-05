@@ -12,7 +12,7 @@ export type Scope = (typeof SCOPES)[keyof typeof SCOPES]
 export const SUPPORTED_SCOPES: Scope[] = [SCOPES.read, SCOPES.write]
 
 // Contract version of the tool definitions, bumped deliberately when a tool's schema or behavior changes
-export const CONTRACT_VERSION = "2026-12-05.1"
+export const CONTRACT_VERSION = "2026-12-05.2"
 
 function list(value: string | undefined) {
   return (value || "")

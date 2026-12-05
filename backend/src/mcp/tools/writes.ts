@@ -32,6 +32,16 @@ import {
   type PublishableRecordType,
 } from "@/services/publishing"
 import { patchSchema } from "@/services/records"
+import {
+  createReference,
+  createReferenceInput,
+  deletedReferenceSchema,
+  deleteReference,
+  deleteReferenceInput,
+  referencePatchFields,
+  updateReference,
+  updateReferenceInput,
+} from "@/services/references"
 import { uuidField } from "@/services/rules"
 import {
   addCapabilitiesToTeamMember,
@@ -107,13 +117,23 @@ export function writeTools({ businessName, knowledge: on, terms, resumes }: Tool
     ? updateTeamMemberInput
     : updateTeamMemberInput.extend({ patch: updateTeamMemberInput.shape.patch.describe("Profile fields to change") })
 
-  // The record types publish_record and unpublish_record take: those of the sources that are on
+  // References are no knowledge source, so their writes are always offered, without their projects while projects are off
+  const referenceTerm = { singular: "reference", plural: "references", aSingular: "a reference", Singular: "Reference", Plural: "References" }
+  const createReferenceSchema = withoutFields(createReferenceInput, keysWhere({ project_ids: !on.projects }))
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { project_ids, ...patchWithoutProjects } = referencePatchFields
+  const updateReferenceSchema = updateReferenceInput.extend({
+    patch: patchSchema(on.projects ? referencePatchFields : patchWithoutProjects).describe("Fields to change"),
+  })
+
+  // The record types publish_record and unpublish_record take: those of the sources that are on, and references
   const publishable = (
     [
       { type: "project", enabled: on.projects, term: p, read: "admin_get_projects" },
       { type: "client", enabled: on.clients, term: c, read: "admin_get_clients" },
       { type: "team_member", enabled: on.teamMembers, term: t, read: "admin_get_team_members" },
       { type: "job_opening", enabled: on.jobOpenings, term: j, read: "admin_get_job_openings" },
+      { type: "reference", enabled: true, term: referenceTerm, read: "admin_get_references" },
     ] as const
   ).filter(({ enabled }) => enabled)
   const recordTypes = publishable.map(({ type }) => type) as [PublishableRecordType, ...PublishableRecordType[]]
@@ -229,6 +249,38 @@ export function writeTools({ businessName, knowledge: on, terms, resumes }: Tool
     annotations: OVERWRITING_WRITE,
     run: async (ctx, input) => mutationResult("capability", await updateCapability(ctx, input, views.capabilityUsers), views.capability),
   })
+  const referenceTools = [
+    defineTool({
+      name: "create_reference",
+      title: "Create a reference",
+      description: `Create a reference: a quote from a client or someone ${businessName} worked with, which websites reading Lumi show as social proof${on.projects ? `, optionally on the pages of existing ${p.plural}` : ""}. Use the person's own words: never invent or embellish a quote. Fails without writing anything if ${on.projects ? `${p.aSingular} does not exist or ` : ""}a reference from the same person and company exists (confirm with the user it is a new quote, then set allow_duplicate_name). The photo is uploaded in Lumi's admin interface. ${CREATE_LANGUAGE_NOTE} The new reference is not published: publish it with publish_record only when the user says the person agreed to be quoted. ${WRITE_NOTE}`,
+      access: "write",
+      input: createReferenceSchema,
+      output: mutationOutput("reference", views.referenceSchema),
+      annotations: ADDITIVE_WRITE,
+      run: async (ctx, input) => mutationResult("reference", await createReference(ctx, input), views.reference),
+    }),
+    defineTool({
+      name: "update_reference",
+      title: "Update a reference",
+      description: `Change a reference's fields${on.projects ? `, or replace the ${p.plural} whose page shows it with project_ids` : ""}. Never change the quote's meaning without the user. ${UPDATE_NOTE} ${UPDATE_LANGUAGE_NOTE} ${WRITE_NOTE}`,
+      access: "write",
+      input: updateReferenceSchema,
+      output: mutationOutput("reference", views.referenceSchema),
+      annotations: OVERWRITING_WRITE,
+      run: async (ctx, input) => mutationResult("reference", await updateReference(ctx, input), views.reference),
+    }),
+    defineTool({
+      name: "delete_reference",
+      title: "Delete a reference",
+      description: `Delete a reference for good, with its translations${on.projects ? ` and its links to ${p.plural}` : ""}: it disappears from every website reading Lumi and can't be restored. To only hide it, use unpublish_record. Only call it when the user explicitly asks, after showing them the reference from an admin_ read; pass that read's version as expected_version. Lumi stops serving its photo at once, though copies already served can stay cached for up to a day, and the next weekly cleanup deletes it from storage. ${WRITE_NOTE}`,
+      access: "write",
+      input: deleteReferenceInput,
+      output: mutationOutput("reference", deletedReferenceSchema),
+      annotations: OVERWRITING_WRITE,
+      run: async (ctx, input) => mutationResult("reference", await deleteReference(ctx, input)),
+    }),
+  ]
   const contributionTools = [
     defineTool({
       name: "add_team_member_to_project",
@@ -305,7 +357,7 @@ export function writeTools({ businessName, knowledge: on, terms, resumes }: Tool
       run: async (ctx, input) => mutationResult("experience", await updateWorkExperience(ctx, input)),
     }),
   ]
-  // Only built while a record type is on, as an enum needs a value
+  // References are always publishable, so there is always a record type for the enum
   const publicationTools = () => {
     const recordFields = {
       record_type: z.enum(recordTypes).describe(
@@ -325,7 +377,7 @@ export function writeTools({ businessName, knowledge: on, terms, resumes }: Tool
       defineTool({
         name: "publish_record",
         title: "Publish a record",
-        description: `Publish ${publishableRecords}: approve it for external disclosure, so Lumi's website chatbot and the public get_* tools show it. Only call it when the user explicitly asks to publish, after showing them the record from an admin_ read; pass that read's version as expected_version.${relatedNote} A record already published is returned unchanged. ${WRITE_NOTE}`,
+        description: `Publish ${publishableRecords}: approve it for external disclosure, so Lumi's website chatbot and the public get_* tools show it (a reference only websites reading Lumi's API, once the person agreed to be quoted). Only call it when the user explicitly asks to publish, after showing them the record from an admin_ read; pass that read's version as expected_version.${relatedNote} A record already published is returned unchanged. ${WRITE_NOTE}`,
         access: "write",
         input: publishRecordInput.extend(recordFields),
         output: mutationOutput(recordTypes, publicationSchema),
@@ -335,7 +387,7 @@ export function writeTools({ businessName, knowledge: on, terms, resumes }: Tool
       defineTool({
         name: "unpublish_record",
         title: "Unpublish a record",
-        description: `Unpublish ${publishableRecords}: hide it from Lumi's website chatbot and the public get_* tools, including everywhere public records link to it. Staff still see it with the admin_ tools, and it can be published again.${on.teamMembers ? ` Unpublish ${t.plural} who left ${businessName}.` : ""}${on.jobOpenings ? ` Unpublish ${j.plural} once they are filled.` : ""} A record already unpublished is returned unchanged. ${WRITE_NOTE}`,
+        description: `Unpublish ${publishableRecords}: hide it from Lumi's website chatbot, the public get_* tools and websites reading Lumi's API, including everywhere public records link to it. Staff still see it with the admin_ tools, and it can be published again.${on.teamMembers ? ` Unpublish ${t.plural} who left ${businessName}.` : ""}${on.jobOpenings ? ` Unpublish ${j.plural} once they are filled.` : ""} A record already unpublished is returned unchanged. ${WRITE_NOTE}`,
         access: "write",
         input: unpublishRecordInput.extend(recordFields),
         output: mutationOutput(recordTypes, publicationSchema),
@@ -361,6 +413,7 @@ export function writeTools({ businessName, knowledge: on, terms, resumes }: Tool
     ...(on.projects && on.capabilities ? [addCapabilitiesToProjectTool] : []),
     ...(on.teamMembers && on.capabilities ? teamMemberCapabilityTools : []),
     ...(on.teamMembers ? experienceTools : []),
+    ...referenceTools,
     ...(publishable.length ? publicationTools() : []),
   ]
 }

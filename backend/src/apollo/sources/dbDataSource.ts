@@ -8,6 +8,7 @@ import type {
   JobOpeningInput,
   ProjectInput,
   ProjectTeamMemberInput,
+  ReferenceInput,
   TeamMemberCapabilityInput,
   TeamMemberInput,
   ThreadInput,
@@ -15,7 +16,7 @@ import type {
 } from "@/generated/graphql"
 import { deleteConversationBatch } from "@/services/conversationDeletion"
 import type { Tx } from "@/services/db"
-import { mapDbError, notFound, pgError, ServiceError } from "@/services/errors"
+import { invalidInput, mapDbError, notFound, pgError, ServiceError } from "@/services/errors"
 import { assertJobOpeningSlugFree } from "@/services/jobOpenings"
 import { projectMissingTranslation } from "@/services/projects"
 import { contributionEndDate, type RecordContent } from "@/services/records"
@@ -39,7 +40,7 @@ import {
   type TranslationDraft,
   type TranslationKey,
 } from "@/services/translations"
-import { isPublicCapability, isPublicClient, isPublicJobOpening, isPublicProject, isPublicTeamMember } from "@/services/visibility"
+import { isPublicCapability, isPublicClient, isPublicJobOpening, isPublicProject, isPublicReference, isPublicTeamMember } from "@/services/visibility"
 import {
   crawlStartOverdue,
   failQueuedWebsiteCrawl,
@@ -62,9 +63,11 @@ import {
   mcpAuditEvents,
   projectCapabilities,
   projectLocationEnum,
+  projectReferences,
   projects,
   projectTeamMembers,
   projectTeamMemberTranslations,
+  references,
   teamMemberCapabilities,
   teamMembers,
   threads,
@@ -77,7 +80,7 @@ import {
 } from "@db/schema"
 import type { JobWorkMode } from "@lumi/shared-contracts/knowledge"
 import { DEFAULT_LANGUAGE, type Language } from "@lumi/shared-contracts/language"
-import { and, AnyColumn, asc, count, desc, eq, getTableColumns, inArray, SQL, sql, sum } from "drizzle-orm"
+import { and, AnyColumn, asc, count, desc, eq, getTableColumns, inArray, isNull, SQL, sql, sum } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 
 type ProjectLocationEnum = (typeof projectLocationEnum.enumValues)[number]
@@ -92,6 +95,20 @@ function jobOpeningValues(input: JobOpeningInput) {
     application_url: input.application_url || null,
     posted_at: toDate(input.posted_at),
     published: input.published ?? undefined,
+  }
+}
+
+// A reference's values as the admin form sends them: an empty LinkedIn link means none, and published and featured are left as
+// they are when omitted. The project links are saved apart. Checked beforehand (checkAdmin.reference)
+function referenceValues(input: ReferenceInput) {
+  return {
+    name: input.name,
+    company: input.company,
+    position: input.position,
+    text: input.text,
+    linkedin_url: input.linkedin_url || null,
+    published: input.published ?? undefined,
+    featured: input.featured ?? undefined,
   }
 }
 
@@ -196,18 +213,11 @@ export default class DbDataSource {
       .then((rows) => rows[0].key)
   }
 
+  // Uploads marked deleted are no longer served (src/services/uploads.ts)
   async getUploadKey(key: string) {
-    return await this.dbConnection.query.uploads.findFirst({ where: (uploads, { eq }) => eq(uploads.key, key) })
-  }
-
-  async deleteUpload(key: string) {
-    try {
-      await this.dbConnection.delete(uploads).where(eq(uploads.key, key))
-
-      return true
-    } catch {
-      return false
-    }
+    return await this.dbConnection.query.uploads.findFirst({
+      where: (uploads, { and, eq, isNull }) => and(eq(uploads.key, key), isNull(uploads.deleted_at)),
+    })
   }
 
   // Company
@@ -842,6 +852,143 @@ export default class DbDataSource {
     } catch {
       return false
     }
+  }
+
+  // References
+
+  // Published references, or every reference with includeUnpublished, optionally only those with no translation in
+  // missingLanguage, and only those featured or not. Newest first
+  async getReferences(missingLanguage?: Language, includeUnpublished = false, featured?: boolean) {
+    return this.dbConnection
+      .select()
+      .from(references)
+      .where(
+        and(
+          includeUnpublished ? undefined : isPublicReference,
+          missingLanguage ? missingTranslation("reference", missingLanguage) : undefined,
+          featured === undefined ? undefined : eq(references.featured, featured)
+        )
+      )
+      .orderBy(desc(references.created_at), asc(references.id))
+  }
+
+  async getReferenceById(id: string) {
+    return this.dbConnection.query.references.findFirst({ where: (references, { eq }) => eq(references.id, id) })
+  }
+
+  // The references a project's page shows, newest first. Only published references unless includeUnpublished
+  async getProjectReferences(projectId: string, includeUnpublished = false) {
+    return this.dbConnection
+      .select(getTableColumns(references))
+      .from(references)
+      .innerJoin(projectReferences, eq(projectReferences.reference_id, references.id))
+      .where(and(eq(projectReferences.project_id, projectId), includeUnpublished ? undefined : isPublicReference))
+      .orderBy(desc(references.created_at), asc(references.id))
+  }
+
+  // The projects whose pages show a reference, most recent first. Only published projects unless includeUnpublished
+  async getReferenceProjects(referenceId: string, includeUnpublished = false) {
+    return this.dbConnection
+      .select(getTableColumns(projects))
+      .from(projects)
+      .innerJoin(projectReferences, eq(projectReferences.project_id, projects.id))
+      .where(and(eq(projectReferences.reference_id, referenceId), includeUnpublished ? undefined : isPublicProject))
+      .orderBy(desc(projects.start_date), asc(projects.id))
+  }
+
+  // Replaces a reference's project links. An id naming no project throws a ServiceError invalid_input that lists them
+  private async linkReferenceProjects(tx: Tx, referenceId: string, projectIds: string[]) {
+    const ids = [...new Set(projectIds)]
+    if (ids.length) {
+      const found = new Set((await tx.select({ id: projects.id }).from(projects).where(inArray(projects.id, ids))).map(({ id }) => id))
+      const missing = ids.filter((id) => !found.has(id))
+      if (missing.length) throw invalidInput(`These projects don't exist: ${missing.join(", ")}. Nothing was saved.`, { missing_ids: missing })
+    }
+
+    await tx.delete(projectReferences).where(eq(projectReferences.reference_id, referenceId))
+    if (ids.length) await tx.insert(projectReferences).values(ids.map((project_id) => ({ project_id, reference_id: referenceId })))
+  }
+
+  // Unknown project ids throw their ServiceError invalid_input, and nothing is saved
+  async createReference(input: ReferenceInput) {
+    return await this.dbConnection.transaction(async (tx) => {
+      const created = await createInEnglish(
+        tx,
+        "reference",
+        referenceValues(input),
+        (shared) =>
+          tx
+            .insert(references)
+            .values(shared)
+            .returning({ id: references.id })
+            .then(([row]) => row),
+        (id) => ({ reference_id: id })
+      )
+      if (input.project_ids?.length) await this.linkReferenceProjects(tx, created.id, input.project_ids)
+      return created
+    })
+  }
+
+  // False when the save fails, except unknown project ids, which throw their ServiceError invalid_input, and nothing is saved.
+  // Only English saves the shared fields and the project links
+  async updateReference(id: string, input: ReferenceInput, language: Language = DEFAULT_LANGUAGE) {
+    try {
+      await this.dbConnection.transaction(async (tx) => {
+        await saveInLanguage(tx, "reference", { reference_id: id }, language, referenceValues(input), (set) =>
+          tx.update(references).set(set).where(eq(references.id, id))
+        )
+        if (language === DEFAULT_LANGUAGE && input.project_ids) await this.linkReferenceProjects(tx, id, input.project_ids)
+      })
+
+      return true
+    } catch (e) {
+      if (e instanceof ServiceError && e.code === "invalid_input") throw e
+      console.error(e)
+      return false
+    }
+  }
+
+  // Deletes the reference with its translations and project links, and returns its photo's key (null without a photo), read
+  // by the same statement so a photo linked just before is not missed. Undefined when there is no such reference. A failed
+  // delete throws
+  async deleteReference(id: string) {
+    const [deleted] = await this.dbConnection.delete(references).where(eq(references.id, id)).returning({ photo_key: references.photo_key })
+    return deleted
+  }
+
+  // Sets the reference's photo to the upload and returns the key it replaces (null without a photo), read under the reference's
+  // lock so a concurrent link or delete can't make it stale. Undefined, changing nothing, when the reference no longer exists,
+  // the upload doesn't exist or is marked deleted (src/services/uploads.ts), or the save fails
+  async linkUploadToReferencePhoto(key: string, referenceId: string): Promise<{ replaced: string | null } | undefined> {
+    try {
+      return await this.dbConnection.transaction(async (tx) => {
+        const [reference] = await tx.select({ photo_key: references.photo_key }).from(references).where(eq(references.id, referenceId)).for("update")
+        if (!reference) return undefined
+
+        const [upload] = await tx
+          .update(uploads)
+          .set({ state: "UPLOADED" })
+          .where(and(eq(uploads.key, key), isNull(uploads.deleted_at)))
+          .returning({ key: uploads.key })
+        if (!upload) return undefined
+
+        await tx.update(references).set({ photo_key: key }).where(eq(references.id, referenceId))
+        return { replaced: reference.photo_key }
+      })
+    } catch (e) {
+      console.error(e)
+      return undefined
+    }
+  }
+
+  // Clears the reference's photo when it is still the one given, so a photo linked meanwhile is kept. Whether it was cleared
+  async removeReferencePhoto(referenceId: string, key: string) {
+    const cleared = await this.dbConnection
+      .update(references)
+      .set({ photo_key: null })
+      .where(and(eq(references.id, referenceId), eq(references.photo_key, key)))
+      .returning({ id: references.id })
+    return cleared.length > 0
   }
 
   // Job openings

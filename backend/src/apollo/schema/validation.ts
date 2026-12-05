@@ -71,6 +71,8 @@ export const checkAdmin = {
     checkAdminInput(inEnglish(language) ? adminRules.client : contentRules(adminRules.client, "client"), input),
   jobOpening: (input: unknown, language: Language = DEFAULT_LANGUAGE) =>
     checkAdminInput(inEnglish(language) ? adminRules.jobOpening : contentRules(adminRules.jobOpening, "jobOpening"), input),
+  reference: (input: unknown, language: Language = DEFAULT_LANGUAGE) =>
+    checkAdminInput(inEnglish(language) ? adminRules.reference : contentRules(adminRules.reference, "reference"), input),
   capability: (input: unknown, language: Language = DEFAULT_LANGUAGE) =>
     checkAdminInput(inEnglish(language) ? adminRules.capability : contentRules(adminRules.capability, "capability"), input),
   experiences: (inputs: ({ start_date: string; end_date?: string | null } | null)[], language: Language = DEFAULT_LANGUAGE) =>

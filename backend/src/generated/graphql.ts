@@ -2,6 +2,7 @@ import { GraphQLResolveInfo, GraphQLScalarType, GraphQLScalarTypeConfig } from '
 import { ClientMapper } from '@/apollo/schema/clients/mappers';
 import { TeamMemberMapper } from '@/apollo/schema/teamMembers/mappers';
 import { ProjectMapper } from '@/apollo/schema/projects/mappers';
+import { ReferenceMapper } from '@/apollo/schema/references/mappers';
 import { ThreadMapper } from '@/apollo/schema/threads/mappers';
 import { Context } from '@/apollo/types';
 export type Maybe<T> = T | null;
@@ -762,6 +763,8 @@ export type Mutation = {
   createJobOpening?: Maybe<Scalars['ID']['output']>;
   /** Creates the project in English */
   createProject?: Maybe<Scalars['ID']['output']>;
+  /** Creates the reference in English */
+  createReference?: Maybe<Scalars['ID']['output']>;
   /** Creates the team member in English */
   createTeamMember?: Maybe<Scalars['ID']['output']>;
   createThread: Scalars['ID']['output'];
@@ -774,17 +777,23 @@ export type Mutation = {
   deleteClient?: Maybe<Scalars['Boolean']['output']>;
   deleteJobOpening?: Maybe<Scalars['Boolean']['output']>;
   deleteProject?: Maybe<Scalars['Boolean']['output']>;
+  /** Deletes the reference, its links to projects and its photo */
+  deleteReference?: Maybe<Scalars['Boolean']['output']>;
   deleteTeamMember?: Maybe<Scalars['Boolean']['output']>;
   deleteThread: Scalars['Boolean']['output'];
   deleteWebsite?: Maybe<Scalars['Boolean']['output']>;
   linkUploadToClientLogo?: Maybe<Scalars['Boolean']['output']>;
   linkUploadToExperienceLogo?: Maybe<Scalars['Boolean']['output']>;
   linkUploadToProjectImage?: Maybe<Scalars['Boolean']['output']>;
+  /** Sets the reference's photo to an upload, deleting the photo it replaces */
+  linkUploadToReferencePhoto?: Maybe<Scalars['Boolean']['output']>;
   linkUploadToTeamMemberPhoto?: Maybe<Scalars['Boolean']['output']>;
   /** Records the usage of one of the admin's model calls, costed at the model's prices (without a cost when the model has no price), for the dashboard. False when it could not be saved, which is logged rather than thrown */
   recordAdminUsage: Scalars['Boolean']['output'];
   removeExperiences?: Maybe<Scalars['Boolean']['output']>;
   removeProjectCapabilities?: Maybe<Scalars['Boolean']['output']>;
+  /** Removes the reference's photo and deletes the uploaded file */
+  removeReferencePhoto?: Maybe<Scalars['Boolean']['output']>;
   removeTeamMemberCapabilities?: Maybe<Scalars['Boolean']['output']>;
   removeTeamMembersFromProject?: Maybe<Scalars['Boolean']['output']>;
   /** Sends the enquiry again through each current channel that hasn't delivered it (every current channel when none has), and returns it with the new delivery states. Admins only */
@@ -813,6 +822,8 @@ export type Mutation = {
   updateProject?: Maybe<Scalars['Boolean']['output']>;
   /** Saves the contributions' descriptions in the language, English by default. English also saves their dates; other languages leave English and the dates as they are */
   updateProjectTeamMember?: Maybe<Scalars['Boolean']['output']>;
+  /** Saves the reference's content in the language, English by default. English also saves its shared fields and project links; other languages leave English, the shared fields and the links as they are */
+  updateReference?: Maybe<Scalars['Boolean']['output']>;
   /** Replaces every resume setting. Fails with BAD_USER_INPUT listing the problems. Admins only */
   updateResumeSettings: ResumeSettings;
   /** Replaces the structured sources and their labels. Invalid labels fail with BAD_USER_INPUT and extensions.problems, a list of { field, message } such as labels.teamMembers.plural */
@@ -902,6 +913,11 @@ export type MutationCreateProjectArgs = {
 };
 
 
+export type MutationCreateReferenceArgs = {
+  input: ReferenceInput;
+};
+
+
 export type MutationCreateTeamMemberArgs = {
   input: TeamMemberInput;
 };
@@ -942,6 +958,11 @@ export type MutationDeleteProjectArgs = {
 };
 
 
+export type MutationDeleteReferenceArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
 export type MutationDeleteTeamMemberArgs = {
   id: Scalars['ID']['input'];
 };
@@ -975,6 +996,12 @@ export type MutationLinkUploadToProjectImageArgs = {
 };
 
 
+export type MutationLinkUploadToReferencePhotoArgs = {
+  key: Scalars['ID']['input'];
+  referenceId: Scalars['ID']['input'];
+};
+
+
 export type MutationLinkUploadToTeamMemberPhotoArgs = {
   key: Scalars['ID']['input'];
   teamMemberId: Scalars['ID']['input'];
@@ -994,6 +1021,11 @@ export type MutationRemoveExperiencesArgs = {
 export type MutationRemoveProjectCapabilitiesArgs = {
   ids: Array<InputMaybe<Scalars['ID']['input']>>;
   projectId: Scalars['ID']['input'];
+};
+
+
+export type MutationRemoveReferencePhotoArgs = {
+  referenceId: Scalars['ID']['input'];
 };
 
 
@@ -1089,6 +1121,13 @@ export type MutationUpdateProjectTeamMemberArgs = {
 };
 
 
+export type MutationUpdateReferenceArgs = {
+  id: Scalars['ID']['input'];
+  input: ReferenceInput;
+  language?: InputMaybe<Scalars['String']['input']>;
+};
+
+
 export type MutationUpdateResumeSettingsArgs = {
   input: ResumeSettingsInput;
 };
@@ -1178,6 +1217,8 @@ export type Project = {
   name: Scalars['String']['output'];
   /** Approved for external disclosure */
   published: Scalars['Boolean']['output'];
+  /** References to show on the project's page: published ones; includeUnpublished adds unpublished ones. Read in the project's requested language. Newest first */
+  references: Array<Reference>;
   start_date: Scalars['String']['output'];
   summary?: Maybe<Scalars['String']['output']>;
   /** Contributions of published team members; includeUnpublished adds those of unpublished ones, such as people who left the business */
@@ -1192,6 +1233,11 @@ export type Project = {
 
 
 export type ProjectClientArgs = {
+  includeUnpublished?: InputMaybe<Scalars['Boolean']['input']>;
+};
+
+
+export type ProjectReferencesArgs = {
   includeUnpublished?: InputMaybe<Scalars['Boolean']['input']>;
 };
 
@@ -1420,6 +1466,10 @@ export type Query = {
   publicBusinessSettings?: Maybe<PublicBusinessSettings>;
   /** A team member's profile as approved for public disclosure, or null when the team member is not published. Its content is in the language, English by default, as teamMembers returns it */
   publicTeamMember?: Maybe<PublicTeamMemberProfile>;
+  /** The reference with its content in the language, English by default, as references returns it. An unpublished reference is not found unless includeUnpublished */
+  reference?: Maybe<Reference>;
+  /** References with their content in the language, English by default: one with no translation in it, or an outdated one (English changed after it was saved), is returned in English. missingLanguage keeps those with no translation in it, not even a draft. Only published references unless includeUnpublished. featured true keeps only featured references, false only those that are not; omitted, both. Newest first */
+  references?: Maybe<Array<Maybe<Reference>>>;
   /** The resume settings, or their defaults until first saved */
   resumeSettings: ResumeSettings;
   searchWebsitePages?: Maybe<Array<Maybe<WebsitePageResult>>>;
@@ -1540,6 +1590,21 @@ export type QueryPublicTeamMemberArgs = {
 };
 
 
+export type QueryReferenceArgs = {
+  id: Scalars['ID']['input'];
+  includeUnpublished?: InputMaybe<Scalars['Boolean']['input']>;
+  language?: InputMaybe<Scalars['String']['input']>;
+};
+
+
+export type QueryReferencesArgs = {
+  featured?: InputMaybe<Scalars['Boolean']['input']>;
+  includeUnpublished?: InputMaybe<Scalars['Boolean']['input']>;
+  language?: InputMaybe<Scalars['String']['input']>;
+  missingLanguage?: InputMaybe<Scalars['String']['input']>;
+};
+
+
 export type QuerySearchWebsitePagesArgs = {
   query: Scalars['String']['input'];
 };
@@ -1573,6 +1638,75 @@ export type QueryThreadArgs = {
 
 export type QueryWebsiteArgs = {
   id: Scalars['ID']['input'];
+};
+
+/** A quote from a client or someone the business worked with, to show as social proof */
+export type Reference = {
+  __typename?: 'Reference';
+  /** The person's company, as free text. Shared by every language */
+  company: Scalars['String']['output'];
+  created_at: Scalars['String']['output'];
+  /** Content fields returned in English because the translation in language leaves them untranslated; empty when the whole record came back in language */
+  fallback_fields: Array<Scalars['String']['output']>;
+  /** Picked by the team to showcase, such as on a website's home page. Shared by every language. Unpublished references are only returned with includeUnpublished, so the public never sees one as featured */
+  featured: Scalars['Boolean']['output'];
+  id: Scalars['ID']['output'];
+  /** Language the content was returned in: the requested one, or English when the reference has no translation in it or an outdated one */
+  language: Scalars['String']['output'];
+  /** The person's LinkedIn profile. Shared by every language */
+  linkedin_url?: Maybe<Scalars['String']['output']>;
+  /** The person quoted. Shared by every language */
+  name: Scalars['String']['output'];
+  /** Upload key of the person's photo, for the admin's /media/<key> preview */
+  photo_key?: Maybe<Scalars['ID']['output']>;
+  /** Display URL of the person's photo, sized for display, or null without one */
+  photo_url?: Maybe<Scalars['String']['output']>;
+  /** The person's position at their company */
+  position: Scalars['String']['output'];
+  /** Projects whose page shows the reference: published ones; includeUnpublished adds unpublished ones. Read in the reference's requested language */
+  projects: Array<Project>;
+  /** Approved for external disclosure, once the person agreed to be quoted */
+  published: Scalars['Boolean']['output'];
+  /** The quote */
+  text: Scalars['String']['output'];
+  /** The reference's content in every language it has, English first */
+  translations: Array<ReferenceTranslation>;
+  updated_at: Scalars['String']['output'];
+};
+
+
+/** A quote from a client or someone the business worked with, to show as social proof */
+export type ReferenceProjectsArgs = {
+  includeUnpublished?: InputMaybe<Scalars['Boolean']['input']>;
+};
+
+export type ReferenceInput = {
+  company: Scalars['String']['input'];
+  /** Picked to showcase. Omitted leaves it as it is; a new reference is not featured. Saved only in English, as it is shared by every language */
+  featured?: InputMaybe<Scalars['Boolean']['input']>;
+  /** An absolute http(s) URL; empty or null for none */
+  linkedin_url?: InputMaybe<Scalars['String']['input']>;
+  name: Scalars['String']['input'];
+  position: Scalars['String']['input'];
+  /** Projects whose page shows the reference; replaces the links. Omitted leaves them as they are. Saved only in English, as they are shared by every language */
+  project_ids?: InputMaybe<Array<Scalars['ID']['input']>>;
+  /** Approved for external disclosure. Omitted leaves it as it is; a new reference is unpublished. Saved only in English, as it is shared by every language */
+  published?: InputMaybe<Scalars['Boolean']['input']>;
+  text: Scalars['String']['input'];
+};
+
+/** A reference's content in one language, as saved. A null field is not translated in it and reads in English */
+export type ReferenceTranslation = {
+  __typename?: 'ReferenceTranslation';
+  /** An AI translation saved for review: reads skip it and return English until the team saves the translation. Always false in English */
+  draft: Scalars['Boolean']['output'];
+  language: Scalars['String']['output'];
+  /** English changed since this translation was saved, so it may need reviewing. Always false in English */
+  outdated: Scalars['Boolean']['output'];
+  position?: Maybe<Scalars['String']['output']>;
+  text?: Maybe<Scalars['String']['output']>;
+  /** When the content was last saved in this language */
+  updated_at: Scalars['String']['output'];
 };
 
 /** Whether Lumi offers team member resumes, and the logo, colours and footer text of the PDF, as entered (@lumi/shared-contracts/resume). Null fields are unset, so their default applies. Public: the web app renders them into the PDF */
@@ -1779,6 +1913,7 @@ export enum TranslatedRecordType {
   JobOpening = 'JOB_OPENING',
   Project = 'PROJECT',
   ProjectTeamMember = 'PROJECT_TEAM_MEMBER',
+  Reference = 'REFERENCE',
   TeamMember = 'TEAM_MEMBER'
 }
 
@@ -2041,6 +2176,9 @@ export type ResolversTypes = {
   PublicTeamMemberProfile: ResolverTypeWrapper<PublicTeamMemberProfile>;
   PublishedCount: ResolverTypeWrapper<PublishedCount>;
   Query: ResolverTypeWrapper<Record<PropertyKey, never>>;
+  Reference: ResolverTypeWrapper<ReferenceMapper>;
+  ReferenceInput: ReferenceInput;
+  ReferenceTranslation: ResolverTypeWrapper<ReferenceTranslation>;
   ResumeSettings: ResolverTypeWrapper<ResumeSettings>;
   ResumeSettingsInput: ResumeSettingsInput;
   Slot: ResolverTypeWrapper<Slot>;
@@ -2154,6 +2292,9 @@ export type ResolversParentTypes = {
   PublicTeamMemberProfile: PublicTeamMemberProfile;
   PublishedCount: PublishedCount;
   Query: Record<PropertyKey, never>;
+  Reference: ReferenceMapper;
+  ReferenceInput: ReferenceInput;
+  ReferenceTranslation: ReferenceTranslation;
   ResumeSettings: ResumeSettings;
   ResumeSettingsInput: ResumeSettingsInput;
   Slot: Slot;
@@ -2564,6 +2705,7 @@ export type MutationResolvers<ContextType = Context, ParentType extends Resolver
   createClient?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType, RequireFields<MutationCreateClientArgs, 'input'>>;
   createJobOpening?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType, RequireFields<MutationCreateJobOpeningArgs, 'input'>>;
   createProject?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType, RequireFields<MutationCreateProjectArgs, 'input'>>;
+  createReference?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType, RequireFields<MutationCreateReferenceArgs, 'input'>>;
   createTeamMember?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType, RequireFields<MutationCreateTeamMemberArgs, 'input'>>;
   createThread?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
   createUpload?: Resolver<ResolversTypes['CreateUploadResponse'], ParentType, ContextType, RequireFields<MutationCreateUploadArgs, 'contentType'>>;
@@ -2573,16 +2715,19 @@ export type MutationResolvers<ContextType = Context, ParentType extends Resolver
   deleteClient?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationDeleteClientArgs, 'id'>>;
   deleteJobOpening?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationDeleteJobOpeningArgs, 'id'>>;
   deleteProject?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationDeleteProjectArgs, 'id'>>;
+  deleteReference?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationDeleteReferenceArgs, 'id'>>;
   deleteTeamMember?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationDeleteTeamMemberArgs, 'id'>>;
   deleteThread?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType, RequireFields<MutationDeleteThreadArgs, 'id'>>;
   deleteWebsite?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationDeleteWebsiteArgs, 'id'>>;
   linkUploadToClientLogo?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationLinkUploadToClientLogoArgs, 'clientId' | 'key'>>;
   linkUploadToExperienceLogo?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationLinkUploadToExperienceLogoArgs, 'experienceId' | 'key'>>;
   linkUploadToProjectImage?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationLinkUploadToProjectImageArgs, 'key' | 'projectId'>>;
+  linkUploadToReferencePhoto?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationLinkUploadToReferencePhotoArgs, 'key' | 'referenceId'>>;
   linkUploadToTeamMemberPhoto?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationLinkUploadToTeamMemberPhotoArgs, 'key' | 'teamMemberId'>>;
   recordAdminUsage?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType, RequireFields<MutationRecordAdminUsageArgs, 'input'>>;
   removeExperiences?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationRemoveExperiencesArgs, 'ids'>>;
   removeProjectCapabilities?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationRemoveProjectCapabilitiesArgs, 'ids' | 'projectId'>>;
+  removeReferencePhoto?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationRemoveReferencePhotoArgs, 'referenceId'>>;
   removeTeamMemberCapabilities?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationRemoveTeamMemberCapabilitiesArgs, 'ids' | 'teamMemberId'>>;
   removeTeamMembersFromProject?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationRemoveTeamMembersFromProjectArgs, 'projectId' | 'teamMemberIds'>>;
   retryEnquiryDelivery?: Resolver<ResolversTypes['Enquiry'], ParentType, ContextType, RequireFields<MutationRetryEnquiryDeliveryArgs, 'id'>>;
@@ -2598,6 +2743,7 @@ export type MutationResolvers<ContextType = Context, ParentType extends Resolver
   updateJobOpening?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationUpdateJobOpeningArgs, 'id' | 'input'>>;
   updateProject?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationUpdateProjectArgs, 'id' | 'input'>>;
   updateProjectTeamMember?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationUpdateProjectTeamMemberArgs, 'projectId' | 'teamMembers'>>;
+  updateReference?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationUpdateReferenceArgs, 'id' | 'input'>>;
   updateResumeSettings?: Resolver<ResolversTypes['ResumeSettings'], ParentType, ContextType, RequireFields<MutationUpdateResumeSettingsArgs, 'input'>>;
   updateStructuredSources?: Resolver<ResolversTypes['KnowledgeSources'], ParentType, ContextType, RequireFields<MutationUpdateStructuredSourcesArgs, 'input'>>;
   updateTeamMember?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationUpdateTeamMemberArgs, 'id' | 'input'>>;
@@ -2624,6 +2770,7 @@ export type ProjectResolvers<ContextType = Context, ParentType extends Resolvers
   location?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   published?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  references?: Resolver<Array<ResolversTypes['Reference']>, ParentType, ContextType, RequireFields<ProjectReferencesArgs, 'includeUnpublished'>>;
   start_date?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   summary?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   teamMembers?: Resolver<Maybe<Array<Maybe<ResolversTypes['TeamMemberInProject']>>>, ParentType, ContextType, RequireFields<ProjectTeamMembersArgs, 'includeUnpublished'>>;
@@ -2771,6 +2918,8 @@ export type QueryResolvers<ContextType = Context, ParentType extends ResolversPa
   projects?: Resolver<Maybe<Array<Maybe<ResolversTypes['Project']>>>, ParentType, ContextType, RequireFields<QueryProjectsArgs, 'includeUnpublished'>>;
   publicBusinessSettings?: Resolver<Maybe<ResolversTypes['PublicBusinessSettings']>, ParentType, ContextType>;
   publicTeamMember?: Resolver<Maybe<ResolversTypes['PublicTeamMemberProfile']>, ParentType, ContextType, RequireFields<QueryPublicTeamMemberArgs, 'id'>>;
+  reference?: Resolver<Maybe<ResolversTypes['Reference']>, ParentType, ContextType, RequireFields<QueryReferenceArgs, 'id' | 'includeUnpublished'>>;
+  references?: Resolver<Maybe<Array<Maybe<ResolversTypes['Reference']>>>, ParentType, ContextType, RequireFields<QueryReferencesArgs, 'includeUnpublished'>>;
   resumeSettings?: Resolver<ResolversTypes['ResumeSettings'], ParentType, ContextType>;
   searchWebsitePages?: Resolver<Maybe<Array<Maybe<ResolversTypes['WebsitePageResult']>>>, ParentType, ContextType, RequireFields<QuerySearchWebsitePagesArgs, 'query'>>;
   teamMember?: Resolver<Maybe<ResolversTypes['TeamMember']>, ParentType, ContextType, RequireFields<QueryTeamMemberArgs, 'id' | 'includeUnpublished'>>;
@@ -2780,6 +2929,34 @@ export type QueryResolvers<ContextType = Context, ParentType extends ResolversPa
   threads?: Resolver<Array<ResolversTypes['Thread']>, ParentType, ContextType>;
   website?: Resolver<Maybe<ResolversTypes['Website']>, ParentType, ContextType, RequireFields<QueryWebsiteArgs, 'id'>>;
   websites?: Resolver<Maybe<Array<Maybe<ResolversTypes['Website']>>>, ParentType, ContextType>;
+};
+
+export type ReferenceResolvers<ContextType = Context, ParentType extends ResolversParentTypes['Reference'] = ResolversParentTypes['Reference']> = {
+  company?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  created_at?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  fallback_fields?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
+  featured?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  language?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  linkedin_url?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  photo_key?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
+  photo_url?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  position?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  projects?: Resolver<Array<ResolversTypes['Project']>, ParentType, ContextType, RequireFields<ReferenceProjectsArgs, 'includeUnpublished'>>;
+  published?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  text?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  translations?: Resolver<Array<ResolversTypes['ReferenceTranslation']>, ParentType, ContextType>;
+  updated_at?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+};
+
+export type ReferenceTranslationResolvers<ContextType = Context, ParentType extends ResolversParentTypes['ReferenceTranslation'] = ResolversParentTypes['ReferenceTranslation']> = {
+  draft?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  language?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  outdated?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  position?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  text?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  updated_at?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
 };
 
 export type ResumeSettingsResolvers<ContextType = Context, ParentType extends ResolversParentTypes['ResumeSettings'] = ResolversParentTypes['ResumeSettings']> = {
@@ -2972,6 +3149,8 @@ export type Resolvers<ContextType = Context> = {
   PublicTeamMemberProfile?: PublicTeamMemberProfileResolvers<ContextType>;
   PublishedCount?: PublishedCountResolvers<ContextType>;
   Query?: QueryResolvers<ContextType>;
+  Reference?: ReferenceResolvers<ContextType>;
+  ReferenceTranslation?: ReferenceTranslationResolvers<ContextType>;
   ResumeSettings?: ResumeSettingsResolvers<ContextType>;
   Slot?: SlotResolvers<ContextType>;
   SourceLabel?: SourceLabelResolvers<ContextType>;

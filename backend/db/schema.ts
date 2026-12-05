@@ -37,16 +37,28 @@ import {
 
 export const uploadState = pgEnum("uploadState", ["CREATED", "UPLOADED"])
 
-export const uploads = pgTable("uploads", {
-  key: uuid("key")
-    .primaryKey()
-    .default(sql`gen_random_uuid()`),
-  created_at: timestamp("created_at")
-    .notNull()
-    .default(sql`now()`),
-  content_type: varchar("content_type", { length: 256 }).notNull(),
-  state: uploadState("state").notNull().default("CREATED"),
-})
+export const uploads = pgTable(
+  "uploads",
+  {
+    key: uuid("key")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    created_at: timestamp("created_at")
+      .notNull()
+      .default(sql`now()`),
+    content_type: varchar("content_type", { length: 256 }).notNull(),
+    state: uploadState("state").notNull().default("CREATED"),
+    // Set once no record uses the upload any more. Its file is deleted from media storage, then the row, right away by the
+    // GraphQL API or later by the deleted uploads cleanup (src/services/uploads.ts)
+    deleted_at: timestamp("deleted_at"),
+  },
+  // Only the uploads awaiting the cleanup
+  (table) => [
+    index("uploads_deleted_at_idx")
+      .on(table.deleted_at)
+      .where(sql`${table.deleted_at} is not null`),
+  ]
+)
 
 //
 // Translations
@@ -590,6 +602,7 @@ export const projects = pgTable("projects", {
 export const projectRelations = relations(projects, ({ many, one }) => ({
   projectTeamMembers: many(projectTeamMembers),
   capabilities: many(projectCapabilities),
+  references: many(projectReferences),
   client: one(clients, { fields: [projects.client_id], references: [clients.id] }),
   image: one(uploads, { fields: [projects.image_key], references: [uploads.key] }),
   translations: many(projectTranslations),
@@ -675,6 +688,89 @@ export const projectTeamMemberTranslationRelations = relations(projectTeamMember
     fields: [projectTeamMemberTranslations.team_member_id, projectTeamMemberTranslations.project_id],
     references: [projectTeamMembers.team_member_id, projectTeamMembers.project_id],
   }),
+}))
+
+//
+// References
+//
+
+// Quotes from clients and people the business worked with, which sites reading the API show as social proof, such as on a
+// home page or on the pages of the projects they are linked to. Not a knowledge source: Lumi's assistant never reads them.
+// The table name is an SQL keyword, which Drizzle always quotes; quote it in SQL written by hand too
+export const references = pgTable("references", {
+  id: uuid("id")
+    .primaryKey()
+    .default(sql`gen_random_uuid()`),
+  created_at: timestamp("created_at")
+    .notNull()
+    .default(sql`now()`),
+  updated_at: timestamp("updated_at")
+    .notNull()
+    .default(sql`now()`)
+    .$onUpdate(() => new Date()),
+  // The person quoted, and their company as free text, not a client record. Shared by every language
+  name: varchar("name", { length: 256 }).notNull(),
+  company: varchar("company", { length: 256 }).notNull(),
+  linkedin_url: varchar("linkedin_url", { length: 256 }),
+  photo_key: uuid("photo_key").references(() => uploads.key, { onDelete: "set null" }),
+  // Approved for external disclosure (public GraphQL queries), once the person agreed to be quoted
+  published: boolean("published").notNull().default(false),
+  // Picked by the team to showcase, such as on a website's home page. Shared by every language; the public only sees it on
+  // published references, since it never sees unpublished ones
+  featured: boolean("featured").notNull().default(false),
+})
+
+export const referenceRelations = relations(references, ({ many, one }) => ({
+  projects: many(projectReferences),
+  photo: one(uploads, { fields: [references.photo_key], references: [uploads.key] }),
+  translations: many(referenceTranslations),
+}))
+
+// The English text is required too, which the services and the admin forms check
+export const referenceTranslations = pgTable(
+  "reference_translations",
+  {
+    reference_id: uuid("reference_id")
+      .references(() => references.id, { onDelete: "cascade" })
+      .notNull(),
+    ...translationColumns(),
+    // The person's position at their company, e.g. CTO
+    position: varchar("position", { length: 256 }),
+    // The quote
+    text: text("text"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.reference_id, table.language] }),
+    languageCheck("reference_translations", table.language),
+    englishRequired("reference_translations", table.language, table.position),
+  ]
+)
+
+export const referenceTranslationRelations = relations(referenceTranslations, ({ one }) => ({
+  reference: one(references, { fields: [referenceTranslations.reference_id], references: [references.id] }),
+}))
+
+// The projects whose pages show a reference. Deleting either side removes only the link
+export const projectReferences = pgTable(
+  "project_references",
+  {
+    created_at: timestamp("created_at")
+      .notNull()
+      .default(sql`now()`),
+    project_id: uuid("project_id")
+      .references(() => projects.id, { onDelete: "cascade" })
+      .notNull(),
+    reference_id: uuid("reference_id")
+      .references(() => references.id, { onDelete: "cascade" })
+      .notNull(),
+  },
+  // The primary key serves the reads of a project's references; the index those of a reference's projects
+  (table) => [primaryKey({ columns: [table.project_id, table.reference_id] }), index("project_references_reference_id_idx").on(table.reference_id)]
+)
+
+export const projectReferencesRelations = relations(projectReferences, ({ one }) => ({
+  project: one(projects, { fields: [projectReferences.project_id], references: [projects.id] }),
+  reference: one(references, { fields: [projectReferences.reference_id], references: [references.id] }),
 }))
 
 //

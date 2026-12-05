@@ -11,11 +11,12 @@ const config: CodegenConfig = {
     "src/generated/graphql.ts": {
       config: {
         contextType: "@/apollo/types#Context",
-        // Client, TeamMember and Project carry the language the query requested, which their nested fields are read in
+        // Client, TeamMember, Project and Reference carry the language the query requested, which their nested fields are read in
         mappers: {
           Client: "@/apollo/schema/clients/mappers#ClientMapper",
           TeamMember: "@/apollo/schema/teamMembers/mappers#TeamMemberMapper",
           Project: "@/apollo/schema/projects/mappers#ProjectMapper",
+          Reference: "@/apollo/schema/references/mappers#ReferenceMapper",
           Thread: "@/apollo/schema/threads/mappers#ThreadMapper",
         },
         scalars: {
