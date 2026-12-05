@@ -8,6 +8,7 @@ import {
   teamProjectSummarySchema,
   type TeamProject,
 } from "@/services/projects"
+import { teamReferenceSchema, type TeamReference } from "@/services/references"
 import { addTeamMemberCapabilitiesResultSchema, teamTeamMemberSchema, type TeamTeamMember } from "@/services/teamMembers"
 import type { CapabilityUsers } from "@/services/visibility"
 import type { KnowledgeSources } from "@lumi/shared-contracts/knowledge"
@@ -24,6 +25,9 @@ export function teamRecordViews(on: KnowledgeSources, resumes: boolean) {
   const teamMemberFields = keysWhere({ capabilities: !on.capabilities, project_contributions: !on.projects, pdf_url: !resumes })
   const clientFields = keysWhere({ projects: !on.projects })
   const usageFields = keysWhere({ projects: !on.projects, team_members: !on.teamMembers })
+  // References are no knowledge source, so their tools are always offered, but without their projects while projects are off
+  const referenceFields = keysWhere({ projects: !on.projects })
+  const reference = <T extends TeamReference>(record: T) => withoutKeys(record, referenceFields)
 
   const projectSchema = withoutFields(teamProjectSchema, projectFields)
   const project = <T extends TeamProject>(record: T) => withoutKeys(record, projectFields)
@@ -44,6 +48,10 @@ export function teamRecordViews(on: KnowledgeSources, resumes: boolean) {
     client: (record: TeamClient) => withoutKeys(record, clientFields),
     capabilitySchema: teamCapabilitySchema.extend({ usage: withoutFields(teamCapabilitySchema.shape.usage, usageFields) }),
     capability: (record: TeamCapability) => ({ ...record, usage: withoutKeys(record.usage, usageFields) }),
+    referenceSchema: withoutFields(teamReferenceSchema, referenceFields),
+    reference,
+    referencePageSchema: pageSchema(withoutFields(teamReferenceSchema, referenceFields)),
+    referencePage: <T extends { items: TeamReference[] }>(page: T) => ({ ...page, items: page.items.map(reference) }),
 
     // The results of the writes that link records return the project or team member the same way
     contributionResultSchema: contributionResultSchema.extend({ project: projectSchema }),

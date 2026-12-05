@@ -74,6 +74,11 @@ async function getClientProjects(clientId: string, context: Context, language: L
   return (await context.dataSources.db.localize("project", projects, currentContent(language))).map((project) => toProject(project, language))
 }
 
+async function getReferenceProjects(referenceId: string, context: Context, language: Language, includeUnpublished: boolean) {
+  const projects = await context.dataSources.db.getReferenceProjects(referenceId, includeUnpublished)
+  return (await context.dataSources.db.localize("project", projects, currentContent(language))).map((project) => toProject(project, language))
+}
+
 // An id that is not a UUID names no project, and the database refuses to compare one
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -130,6 +135,10 @@ export const projectsResolvers: Resolvers = {
   Client: {
     projects: async (client, { includeUnpublished }, context) =>
       getClientProjects(client.id, context, client.requested_language, includeUnpublished ?? false),
+  },
+  Reference: {
+    projects: async (reference, { includeUnpublished }, context) =>
+      getReferenceProjects(reference.id, context, reference.requested_language, includeUnpublished ?? false),
   },
   Mutation: {
     createProject: async (_, { input }, context) => {

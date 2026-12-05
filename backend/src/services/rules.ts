@@ -15,6 +15,8 @@ export const MAX_LINKS_PER_CALL = 50
 // URLs stored in a record's columns, and article URLs, which are only fetched or kept in the audit trail
 export const MAX_URL_LENGTH = 256
 export const MAX_ARTICLE_URL_LENGTH = 2048
+// A reference's quote
+export const MAX_REFERENCE_TEXT = 2000
 
 export const uuidField = (description: string) =>
   z.uuid({ error: "Must be a record id (UUID). Look it up with the read tools." }).describe(description)
@@ -120,6 +122,14 @@ export const adminRules = {
     internal_webpage: optionalUrl,
   }),
   capability: z.object({ name: nameField("Name") }),
+  reference: z.object({
+    name: nameField("Name"),
+    position: nameField("Position"),
+    company: nameField("Company"),
+    text: z.string().trim().min(1, "Must not be empty").max(MAX_REFERENCE_TEXT),
+    linkedin_url: optionalUrl,
+    project_ids: z.array(uuidField("Project id")).max(MAX_LINKS_PER_CALL).nullish(),
+  }),
   jobOpening: z.object({
     title: nameField("Title"),
     summary: z.string().trim().min(1, "Must not be empty").max(2000),

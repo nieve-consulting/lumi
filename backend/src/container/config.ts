@@ -30,6 +30,8 @@ export const DEFAULT_PORTS = { api: 4000, agents: 4200, mcp: 4300, worker: 4500 
 
 // The time a weekly checkpoint cleanup run (worker.ts) or a checkpoint-cleanup command (oneOff.ts) gets; the next run continues
 export const CHECKPOINT_CLEANUP_TIME_BUDGET_MS = 60 * 60 * 1000
+// The api's weekly deleted uploads cleanup (api.ts)
+export const UPLOAD_CLEANUP_TIME_BUDGET_MS = 15 * 60 * 1000
 
 // The worker's conversation retention (worker.ts): unset or empty keeps conversations until they are deleted by hand
 export const CONVERSATION_RETENTION_VARIABLE = "CONVERSATION_RETENTION_DAYS"
@@ -443,6 +445,11 @@ function checkMediaStorage(report: Report, { browserUploads = true } = {}) {
   }
 }
 
+// The api's deleted uploads cleanup (api.ts), which runs with media storage
+function checkUploadCleanup(report: Report) {
+  if (env("S3_UPLOADS_BUCKET_NAME")) report.integrations.push("deleted uploads cleanup: on (Sundays at 04:00 UTC, and a minute after start)")
+}
+
 function checkCrawlerDispatch(report: Report) {
   checkUrl(report, "WEBSITE_CRAWLER_URL", "http://worker:4500")
   const url = env("WEBSITE_CRAWLER_URL")
@@ -631,6 +638,7 @@ function checkCommand(command: Command): Report {
       checkAppBaseUrl(report)
       checkCrawlerDispatch(report)
       checkMediaStorage(report)
+      checkUploadCleanup(report)
       checkEmail(report)
       checkGoogleCalendar(report)
       checkPdf(report)

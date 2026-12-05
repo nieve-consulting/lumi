@@ -15,6 +15,7 @@ import { installationTypeDefs } from "./installation/types.gql"
 import { jobOpeningsTypeDefs } from "./jobOpenings/types.gql"
 import { knowledgeTypeDefs } from "./knowledge/types.gql"
 import { projectsTypeDefs } from "./projects/types.gql"
+import { referencesTypeDefs } from "./references/types.gql"
 import { resumeTypeDefs } from "./resume/types.gql"
 import { teamMembersTypeDefs } from "./teamMembers/types.gql"
 import { threadsTypeDefs } from "./threads/types.gql"
@@ -31,6 +32,7 @@ export const typeDefs = mergeTypeDefs([
   capabilitiesTypeDefs,
   teamMembersTypeDefs,
   projectsTypeDefs,
+  referencesTypeDefs,
   experienceTypeDefs,
   uploadsTypeDefs,
   companyTypeDefs,

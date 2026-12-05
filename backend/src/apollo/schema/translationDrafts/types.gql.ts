@@ -7,6 +7,7 @@ export const translationDraftsTypeDefs = /* GraphQL */ `
     JOB_OPENING
     PROJECT
     PROJECT_TEAM_MEMBER
+    REFERENCE
     TEAM_MEMBER
   }
 

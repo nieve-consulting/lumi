@@ -13,6 +13,8 @@ import {
   projectTeamMembers,
   projectTeamMemberTranslations,
   projectTranslations,
+  references,
+  referenceTranslations,
   teamMembers,
   teamMemberTranslations,
 } from "@db/schema"
@@ -62,6 +64,13 @@ const translatedTables = {
     translations: jobOpeningTranslations,
     keys: { job_opening_id: jobOpenings.id },
     required: ["title", "summary"],
+  },
+  // The table only checks the position; saveContent keeps the English text from being cleared too
+  reference: {
+    record: references,
+    translations: referenceTranslations,
+    keys: { reference_id: references.id },
+    required: ["position", "text"],
   },
   projectTeamMember: {
     record: projectTeamMembers,

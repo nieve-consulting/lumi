@@ -19,6 +19,7 @@ import { jobOpeningResolvers } from "./jobOpenings/resolvers"
 import { knowledgeResolvers } from "./knowledge/resolvers"
 import { objectFields } from "./objectFields"
 import { projectsResolvers } from "./projects/resolvers"
+import { referenceResolvers } from "./references/resolvers"
 import { resumeResolvers } from "./resume/resolvers"
 import { teamMemberResolvers } from "./teamMembers/resolvers"
 import { threadsResolvers } from "./threads/resolvers"
@@ -32,6 +33,7 @@ export { typeDefs }
 const merged = mergeResolvers([
   teamMemberResolvers,
   projectsResolvers,
+  referenceResolvers,
   clientResolvers,
   experienceResolvers,
   capabilityResolvers,

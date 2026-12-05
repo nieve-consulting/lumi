@@ -13,6 +13,8 @@ interface IProps {
   translations: readonly TranslationStatusLike[]
   // Labels of the content a translation must have, e.g. ["Name"]; empty when every field can be left untranslated
   required: readonly string[]
+  // Every translatable field is in `required`, so none can be left to read in English
+  allRequired?: boolean
   // Nested items (e.g. experiences) missing, drafts or outdated in the language (nestedNeedingReview), with their name,
   // e.g. { count: 2, drafts: 1, outdatedDrafts: 0, singular: "experience", plural: "experiences" }, and how many the AI translation filled
   // that nobody has opened since (useNestedReview's aiTranslatedCount)
@@ -47,7 +49,7 @@ function draftsNote(drafts: number, outdatedDrafts: number, count: number) {
 // edited in English, with the required content named and the rest read in English while empty. Flags a missing, draft or
 // outdated translation, or a draft made before English last changed, and nested items needing review. Renders nothing in
 // English
-export default function TranslationNotice({ language, translations, required, nestedReview, sharedNote, className }: IProps) {
+export default function TranslationNotice({ language, translations, required, allRequired = false, nestedReview, sharedNote, className }: IProps) {
   if (language === DEFAULT_LANGUAGE) return null
 
   const name = languageLabel(language)
@@ -108,7 +110,7 @@ export default function TranslationNotice({ language, translations, required, ne
         <p>
           {sharedNote ?? "Fields that are the same in every language are read-only here; switch to English to change them."}{" "}
           {required.length > 0
-            ? `Required in ${name}: ${listFormat.format(required)}. Other fields can stay empty; visitors then read them in English.`
+            ? `Required in ${name}: ${listFormat.format(required)}.${allRequired ? "" : " Other fields can stay empty; visitors then read them in English."}`
             : "Every field can stay empty; visitors then read it in English."}
         </p>
       </div>

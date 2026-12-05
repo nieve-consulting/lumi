@@ -61,6 +61,9 @@ const EXPORTED_TABLES: PgTable[] = [
   schema.projectCapabilities,
   schema.projectTeamMembers,
   schema.projectTeamMemberTranslations,
+  schema.references,
+  schema.referenceTranslations,
+  schema.projectReferences,
   schema.jobOpenings,
   schema.jobOpeningTranslations,
   schema.websites,
@@ -339,10 +342,11 @@ export async function exportBusiness(args: string[]): Promise<number> {
       client.release()
     }
 
-    // Only the uploads the records reference: the rest were replaced or never saved with a record
+    // Only the uploads the records reference: the rest were replaced, deleted (marked for the cleanup) or never saved with a
+    // record
     const references = referencedMedia(tables)
     const uploads = tables.get("uploads") ?? []
-    const exportedUploads = uploads.filter((upload) => references.has(String(upload.key)))
+    const exportedUploads = uploads.filter((upload) => upload.deleted_at == null && references.has(String(upload.key)))
     tables.set("uploads", exportedUploads)
     const uploadTypes = new Map(exportedUploads.map((upload) => [String(upload.key), String(upload.content_type)]))
     for (const [key, where] of references) {
@@ -437,7 +441,7 @@ export async function exportBusiness(args: string[]): Promise<number> {
       console.error(`${missing.length} referenced image(s) were missing from media storage, or refused by it, and are not in the file.`)
     }
     if (uploads.length > exportedUploads.length) {
-      console.error(`Left out ${uploads.length - exportedUploads.length} upload record(s) no record references (replaced or never saved).`)
+      console.error(`Left out ${uploads.length - exportedUploads.length} upload record(s) no record references (replaced, deleted or never saved).`)
     }
     console.error(`Not exported: ${NOT_EXPORTED_SUMMARY.join("; ")}.`)
     if (includeSecrets) {

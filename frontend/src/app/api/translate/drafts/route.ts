@@ -7,6 +7,7 @@ import {
   type MutationSaveTranslationDraftsArgs,
   type Project,
   type Query,
+  type Reference,
   type TeamMember,
   type TranslationDraftInput,
 } from "@/generated/graphql"
@@ -38,6 +39,7 @@ import {
   projectFieldDescriptions,
   projectRecordKind,
 } from "@/app/admin/projects/components/form/schema"
+import { referenceFieldDescriptions, referenceRecordKind } from "@/app/admin/references/components/form/schema"
 import { experienceFieldDescriptions, teamMemberFieldDescriptions, teamMemberRecordKind } from "@/app/admin/team-members/components/form/schema"
 
 // Translates what a record is missing in a language, or also what's outdated there, with AI and saves it as drafts for the
@@ -52,7 +54,7 @@ import { experienceFieldDescriptions, teamMemberFieldDescriptions, teamMemberRec
 export const maxDuration = 300
 
 const requestSchema = z.object({
-  type: z.enum(["project", "team_member", "client", "capability", "job_opening"]),
+  type: z.enum(["project", "team_member", "client", "capability", "job_opening", "reference"]),
   id: z.string().min(1).max(100),
   // Drafts are translations of English
   language: z.enum(LANGUAGES).refine((language) => language !== DEFAULT_LANGUAGE),
@@ -342,6 +344,43 @@ async function loadToTranslate(client: AdminClient, type: TranslateDraftsType, i
           jobOpening,
           jobOpening.translations,
           jobOpeningFieldDescriptions,
+          language,
+          mode
+        ),
+      }
+    }
+
+    case "reference": {
+      const { data } = await client.query<Query>({
+        query: gql`
+          query ($id: ID!, $outdated: Boolean!) {
+            reference(id: $id, includeUnpublished: true) {
+              id
+              position
+              text
+              translations {
+                language
+                outdated
+                ... @include(if: $outdated) {
+                  position
+                  text
+                }
+              }
+            }
+          }
+        `,
+        variables: { id, outdated },
+        fetchPolicy: "no-cache",
+      })
+      const reference = data?.reference as Reference | null | undefined
+      if (!reference) return undefined
+      return {
+        record: referenceRecordKind,
+        items: itemToTranslate(
+          { type: TranslatedRecordType.Reference, id },
+          reference,
+          reference.translations,
+          referenceFieldDescriptions,
           language,
           mode
         ),

@@ -6,6 +6,7 @@ import { listWorkExperiences, workExperienceListInput, workExperiencePageSchema 
 import { getTeamJobOpening, jobOpeningListInput, listTeamJobOpenings, teamJobOpeningPageSchema, teamJobOpeningSchema } from "@/services/jobOpenings"
 import { prepareProjectFromUrl, prepareProjectFromUrlInput, projectDraftSchema } from "@/services/projectDrafts"
 import { getTeamProject, listTeamProjects, projectListInput } from "@/services/projects"
+import { getTeamReference, listTeamReferences, referenceListInput } from "@/services/references"
 import { getTeamTeamMember, listTeamTeamMembers, teamMemberListInput, teamTeamMemberPageSchema } from "@/services/teamMembers"
 
 import { teamRecordViews } from "./teamRecords"
@@ -204,12 +205,36 @@ export function teamReadTools({ businessName, knowledge: on, terms, resumes }: T
     }),
   ]
 
+  // References are no knowledge source, so they are offered whatever the sources, without their projects while projects are off
+  const referenceTools = [
+    teamList({
+      name: "admin_get_references",
+      title: "Find references (team)",
+      description: `Search all Lumi references (quotes from clients and people ${businessName} worked with, which websites show as social proof) by name, company, position or quote, newest first, optionally filtered by ${listed(
+        ["featured", ...(on.projects ? [p.singular] : []), "a missing translation"],
+        "or"
+      )}. Includes unpublished references, which the person hasn't agreed to yet. Use it to find an existing reference before creating one. Lumi's chatbot doesn't use references. ${LANGUAGE_NOTE} ${TEAM_NOTE}`,
+      input: withoutFields(referenceListInput, keysWhere({ project_id: !on.projects })),
+      output: views.referencePageSchema,
+      run: async (ctx, input, options) => views.referencePage(await listTeamReferences(ctx, input, options)),
+    }),
+    teamRead({
+      name: "admin_get_reference",
+      title: "Get a reference (team)",
+      description: `All fields of a reference${on.projects ? `, the ${p.plural} whose page shows it` : ""} and the version needed by update_reference, delete_reference and publish_record. ${LANGUAGE_NOTE} ${TEAM_NOTE}`,
+      input: idInput("reference", "admin_get_references"),
+      output: views.referenceSchema,
+      run: async (ctx, { id }, options) => views.reference(await getTeamReference(ctx, id, options)),
+    }),
+  ]
+
   return [
     ...(on.projects ? projectTools : []),
     ...(on.teamMembers ? teamMemberTools : []),
     ...(on.clients ? clientTools : []),
     ...(on.capabilities ? capabilityTools : []),
     ...(on.jobOpenings ? jobOpeningTools : []),
+    ...referenceTools,
     // Work experience belongs to team members
     ...(on.teamMembers ? [workExperiences] : []),
     ...(on.projects ? [prepareProject] : []),

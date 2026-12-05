@@ -8,10 +8,11 @@ import S3Source, { describeStorageProblem, isMediaStorageConfigured } from "@/ap
 import EmbeddingSource from "@/apollo/sources/vectorStore"
 import type { ApiAccess } from "@/authorizers/apiAccess"
 import { createPdfHandler } from "@/pdfGenerator/http"
+import { cleanUpDeletedUploads } from "@/tasks/uploadCleanup/lambda/entry"
 import { createDb } from "@/utils/db-setup"
 import { HeaderMap } from "@apollo/server"
 
-import { DEFAULT_CHROMIUM_PATH, servicePort, usesBundledStorage } from "./config"
+import { DEFAULT_CHROMIUM_PATH, servicePort, UPLOAD_CLEANUP_TIME_BUDGET_MS, usesBundledStorage } from "./config"
 import { createHealthCheck } from "./health"
 import {
   apiAccess,
@@ -36,11 +37,61 @@ import {
 // requires in AWS: the installation's own key, only from the private network (the web app's server), or an active key an admin
 // generated. The key's role goes into the GraphQL context, where src/apollo/access.ts enforces it, along with each generated
 // key's own rate limit. Requests from outside are first counted by address (PROXIED_REQUESTS_PER_MINUTE)
+//
+// With media storage, it also runs the deleted uploads cleanup (backend/MAINTENANCE.md), weekly on Sundays at 04:00 UTC and
+// once a minute after it starts: the files of uploads marked deleted, such as the photos of references deleted through MCP, go from the
+// storage. Here rather than in the worker, which the bundled storage's network leaves out
 
 // Requests from outside (through the proxy) each address may make to /graphql and /pdf per minute, counted before their key
 // is looked up, so a flood of made-up keys can't turn into as many database queries. As much as a generated key may make
 // (src/apollo/access.ts), so a website build behind one address isn't limited before its key is
 const PROXIED_REQUESTS_PER_MINUTE = 3000
+
+const UPLOAD_CLEANUP_STARTUP_DELAY_MS = 60 * 1000
+
+// Sundays at 04:00 UTC, an hour after the worker's checkpoint cleanup, the next one after `now`
+export function nextUploadCleanupRun(now: Date) {
+  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 4, 0, 0, 0))
+  next.setUTCDate(next.getUTCDate() + ((7 - next.getUTCDay()) % 7))
+  if (next <= now) next.setUTCDate(next.getUTCDate() + 7)
+  return next
+}
+
+// Runs the deleted uploads cleanup at start and on its schedule, one run at a time. Returns what stops it at shutdown: the
+// timer cleared and the run's budget up at once, and the running one to wait for
+function scheduleUploadCleanup() {
+  let shuttingDown = false
+  let timer: NodeJS.Timeout | undefined
+  let running: Promise<unknown> = Promise.resolve()
+
+  const run = () => {
+    running = running.then(async () => {
+      if (shuttingDown) return
+      const deadline = Date.now() + UPLOAD_CLEANUP_TIME_BUDGET_MS
+      await cleanUpDeletedUploads(() => (shuttingDown ? 0 : deadline - Date.now())).catch((error: unknown) =>
+        console.error("Error running the deleted uploads cleanup", error)
+      )
+    })
+  }
+  const schedule = (next: Date) => {
+    timer = setTimeout(() => {
+      run()
+      const following = nextUploadCleanupRun(new Date())
+      console.log(`Next deleted uploads cleanup: ${following.toISOString()}`)
+      schedule(following)
+    }, next.getTime() - Date.now())
+  }
+
+  schedule(new Date(Date.now() + UPLOAD_CLEANUP_STARTUP_DELAY_MS))
+
+  return {
+    stop() {
+      shuttingDown = true
+      clearTimeout(timer)
+    },
+    running: () => running,
+  }
+}
 
 export async function startApi() {
   const db = await createDb("lumi-api", SERVICE_POOL_OPTIONS)
@@ -140,8 +191,16 @@ export async function startApi() {
       .catch((error: unknown) => console.warn("Warning: media storage couldn't be checked:", error))
   }
 
-  handleShutdown("api", httpServer, async () => {
-    await server.stop()
-    await db.$client.end()
-  })
+  const uploadCleanup = isMediaStorageConfigured() ? scheduleUploadCleanup() : undefined
+
+  handleShutdown(
+    "api",
+    httpServer,
+    async () => {
+      await uploadCleanup?.running()
+      await server.stop()
+      await db.$client.end()
+    },
+    () => uploadCleanup?.stop()
+  )
 }

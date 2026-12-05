@@ -754,6 +754,8 @@ export type Mutation = {
   createJobOpening?: Maybe<Scalars['ID']['output']>;
   /** Creates the project in English */
   createProject?: Maybe<Scalars['ID']['output']>;
+  /** Creates the reference in English */
+  createReference?: Maybe<Scalars['ID']['output']>;
   /** Creates the team member in English */
   createTeamMember?: Maybe<Scalars['ID']['output']>;
   createThread: Scalars['ID']['output'];
@@ -766,17 +768,23 @@ export type Mutation = {
   deleteClient?: Maybe<Scalars['Boolean']['output']>;
   deleteJobOpening?: Maybe<Scalars['Boolean']['output']>;
   deleteProject?: Maybe<Scalars['Boolean']['output']>;
+  /** Deletes the reference, its links to projects and its photo */
+  deleteReference?: Maybe<Scalars['Boolean']['output']>;
   deleteTeamMember?: Maybe<Scalars['Boolean']['output']>;
   deleteThread: Scalars['Boolean']['output'];
   deleteWebsite?: Maybe<Scalars['Boolean']['output']>;
   linkUploadToClientLogo?: Maybe<Scalars['Boolean']['output']>;
   linkUploadToExperienceLogo?: Maybe<Scalars['Boolean']['output']>;
   linkUploadToProjectImage?: Maybe<Scalars['Boolean']['output']>;
+  /** Sets the reference's photo to an upload, deleting the photo it replaces */
+  linkUploadToReferencePhoto?: Maybe<Scalars['Boolean']['output']>;
   linkUploadToTeamMemberPhoto?: Maybe<Scalars['Boolean']['output']>;
   /** Records the usage of one of the admin's model calls, costed at the model's prices (without a cost when the model has no price), for the dashboard. False when it could not be saved, which is logged rather than thrown */
   recordAdminUsage: Scalars['Boolean']['output'];
   removeExperiences?: Maybe<Scalars['Boolean']['output']>;
   removeProjectCapabilities?: Maybe<Scalars['Boolean']['output']>;
+  /** Removes the reference's photo and deletes the uploaded file */
+  removeReferencePhoto?: Maybe<Scalars['Boolean']['output']>;
   removeTeamMemberCapabilities?: Maybe<Scalars['Boolean']['output']>;
   removeTeamMembersFromProject?: Maybe<Scalars['Boolean']['output']>;
   /** Sends the enquiry again through each current channel that hasn't delivered it (every current channel when none has), and returns it with the new delivery states. Admins only */
@@ -805,6 +813,8 @@ export type Mutation = {
   updateProject?: Maybe<Scalars['Boolean']['output']>;
   /** Saves the contributions' descriptions in the language, English by default. English also saves their dates; other languages leave English and the dates as they are */
   updateProjectTeamMember?: Maybe<Scalars['Boolean']['output']>;
+  /** Saves the reference's content in the language, English by default. English also saves its shared fields and project links; other languages leave English, the shared fields and the links as they are */
+  updateReference?: Maybe<Scalars['Boolean']['output']>;
   /** Replaces every resume setting. Fails with BAD_USER_INPUT listing the problems. Admins only */
   updateResumeSettings: ResumeSettings;
   /** Replaces the structured sources and their labels. Invalid labels fail with BAD_USER_INPUT and extensions.problems, a list of { field, message } such as labels.teamMembers.plural */
@@ -894,6 +904,11 @@ export type MutationCreateProjectArgs = {
 };
 
 
+export type MutationCreateReferenceArgs = {
+  input: ReferenceInput;
+};
+
+
 export type MutationCreateTeamMemberArgs = {
   input: TeamMemberInput;
 };
@@ -934,6 +949,11 @@ export type MutationDeleteProjectArgs = {
 };
 
 
+export type MutationDeleteReferenceArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
 export type MutationDeleteTeamMemberArgs = {
   id: Scalars['ID']['input'];
 };
@@ -967,6 +987,12 @@ export type MutationLinkUploadToProjectImageArgs = {
 };
 
 
+export type MutationLinkUploadToReferencePhotoArgs = {
+  key: Scalars['ID']['input'];
+  referenceId: Scalars['ID']['input'];
+};
+
+
 export type MutationLinkUploadToTeamMemberPhotoArgs = {
   key: Scalars['ID']['input'];
   teamMemberId: Scalars['ID']['input'];
@@ -986,6 +1012,11 @@ export type MutationRemoveExperiencesArgs = {
 export type MutationRemoveProjectCapabilitiesArgs = {
   ids: Array<InputMaybe<Scalars['ID']['input']>>;
   projectId: Scalars['ID']['input'];
+};
+
+
+export type MutationRemoveReferencePhotoArgs = {
+  referenceId: Scalars['ID']['input'];
 };
 
 
@@ -1081,6 +1112,13 @@ export type MutationUpdateProjectTeamMemberArgs = {
 };
 
 
+export type MutationUpdateReferenceArgs = {
+  id: Scalars['ID']['input'];
+  input: ReferenceInput;
+  language?: InputMaybe<Scalars['String']['input']>;
+};
+
+
 export type MutationUpdateResumeSettingsArgs = {
   input: ResumeSettingsInput;
 };
@@ -1170,6 +1208,8 @@ export type Project = {
   name: Scalars['String']['output'];
   /** Approved for external disclosure */
   published: Scalars['Boolean']['output'];
+  /** References to show on the project's page: published ones; includeUnpublished adds unpublished ones. Read in the project's requested language. Newest first */
+  references: Array<Reference>;
   start_date: Scalars['String']['output'];
   summary?: Maybe<Scalars['String']['output']>;
   /** Contributions of published team members; includeUnpublished adds those of unpublished ones, such as people who left the business */
@@ -1184,6 +1224,11 @@ export type Project = {
 
 
 export type ProjectClientArgs = {
+  includeUnpublished?: InputMaybe<Scalars['Boolean']['input']>;
+};
+
+
+export type ProjectReferencesArgs = {
   includeUnpublished?: InputMaybe<Scalars['Boolean']['input']>;
 };
 
@@ -1412,6 +1457,10 @@ export type Query = {
   publicBusinessSettings?: Maybe<PublicBusinessSettings>;
   /** A team member's profile as approved for public disclosure, or null when the team member is not published. Its content is in the language, English by default, as teamMembers returns it */
   publicTeamMember?: Maybe<PublicTeamMemberProfile>;
+  /** The reference with its content in the language, English by default, as references returns it. An unpublished reference is not found unless includeUnpublished */
+  reference?: Maybe<Reference>;
+  /** References with their content in the language, English by default: one with no translation in it, or an outdated one (English changed after it was saved), is returned in English. missingLanguage keeps those with no translation in it, not even a draft. Only published references unless includeUnpublished. featured true keeps only featured references, false only those that are not; omitted, both. Newest first */
+  references?: Maybe<Array<Maybe<Reference>>>;
   /** The resume settings, or their defaults until first saved */
   resumeSettings: ResumeSettings;
   searchWebsitePages?: Maybe<Array<Maybe<WebsitePageResult>>>;
@@ -1532,6 +1581,21 @@ export type QueryPublicTeamMemberArgs = {
 };
 
 
+export type QueryReferenceArgs = {
+  id: Scalars['ID']['input'];
+  includeUnpublished?: InputMaybe<Scalars['Boolean']['input']>;
+  language?: InputMaybe<Scalars['String']['input']>;
+};
+
+
+export type QueryReferencesArgs = {
+  featured?: InputMaybe<Scalars['Boolean']['input']>;
+  includeUnpublished?: InputMaybe<Scalars['Boolean']['input']>;
+  language?: InputMaybe<Scalars['String']['input']>;
+  missingLanguage?: InputMaybe<Scalars['String']['input']>;
+};
+
+
 export type QuerySearchWebsitePagesArgs = {
   query: Scalars['String']['input'];
 };
@@ -1565,6 +1629,75 @@ export type QueryThreadArgs = {
 
 export type QueryWebsiteArgs = {
   id: Scalars['ID']['input'];
+};
+
+/** A quote from a client or someone the business worked with, to show as social proof */
+export type Reference = {
+  __typename?: 'Reference';
+  /** The person's company, as free text. Shared by every language */
+  company: Scalars['String']['output'];
+  created_at: Scalars['String']['output'];
+  /** Content fields returned in English because the translation in language leaves them untranslated; empty when the whole record came back in language */
+  fallback_fields: Array<Scalars['String']['output']>;
+  /** Picked by the team to showcase, such as on a website's home page. Shared by every language. Unpublished references are only returned with includeUnpublished, so the public never sees one as featured */
+  featured: Scalars['Boolean']['output'];
+  id: Scalars['ID']['output'];
+  /** Language the content was returned in: the requested one, or English when the reference has no translation in it or an outdated one */
+  language: Scalars['String']['output'];
+  /** The person's LinkedIn profile. Shared by every language */
+  linkedin_url?: Maybe<Scalars['String']['output']>;
+  /** The person quoted. Shared by every language */
+  name: Scalars['String']['output'];
+  /** Upload key of the person's photo, for the admin's /media/<key> preview */
+  photo_key?: Maybe<Scalars['ID']['output']>;
+  /** Display URL of the person's photo, sized for display, or null without one */
+  photo_url?: Maybe<Scalars['String']['output']>;
+  /** The person's position at their company */
+  position: Scalars['String']['output'];
+  /** Projects whose page shows the reference: published ones; includeUnpublished adds unpublished ones. Read in the reference's requested language */
+  projects: Array<Project>;
+  /** Approved for external disclosure, once the person agreed to be quoted */
+  published: Scalars['Boolean']['output'];
+  /** The quote */
+  text: Scalars['String']['output'];
+  /** The reference's content in every language it has, English first */
+  translations: Array<ReferenceTranslation>;
+  updated_at: Scalars['String']['output'];
+};
+
+
+/** A quote from a client or someone the business worked with, to show as social proof */
+export type ReferenceProjectsArgs = {
+  includeUnpublished?: InputMaybe<Scalars['Boolean']['input']>;
+};
+
+export type ReferenceInput = {
+  company: Scalars['String']['input'];
+  /** Picked to showcase. Omitted leaves it as it is; a new reference is not featured. Saved only in English, as it is shared by every language */
+  featured?: InputMaybe<Scalars['Boolean']['input']>;
+  /** An absolute http(s) URL; empty or null for none */
+  linkedin_url?: InputMaybe<Scalars['String']['input']>;
+  name: Scalars['String']['input'];
+  position: Scalars['String']['input'];
+  /** Projects whose page shows the reference; replaces the links. Omitted leaves them as they are. Saved only in English, as they are shared by every language */
+  project_ids?: InputMaybe<Array<Scalars['ID']['input']>>;
+  /** Approved for external disclosure. Omitted leaves it as it is; a new reference is unpublished. Saved only in English, as it is shared by every language */
+  published?: InputMaybe<Scalars['Boolean']['input']>;
+  text: Scalars['String']['input'];
+};
+
+/** A reference's content in one language, as saved. A null field is not translated in it and reads in English */
+export type ReferenceTranslation = {
+  __typename?: 'ReferenceTranslation';
+  /** An AI translation saved for review: reads skip it and return English until the team saves the translation. Always false in English */
+  draft: Scalars['Boolean']['output'];
+  language: Scalars['String']['output'];
+  /** English changed since this translation was saved, so it may need reviewing. Always false in English */
+  outdated: Scalars['Boolean']['output'];
+  position?: Maybe<Scalars['String']['output']>;
+  text?: Maybe<Scalars['String']['output']>;
+  /** When the content was last saved in this language */
+  updated_at: Scalars['String']['output'];
 };
 
 /** Whether Lumi offers team member resumes, and the logo, colours and footer text of the PDF, as entered (@lumi/shared-contracts/resume). Null fields are unset, so their default applies. Public: the web app renders them into the PDF */
@@ -1771,6 +1904,7 @@ export enum TranslatedRecordType {
   JobOpening = 'JOB_OPENING',
   Project = 'PROJECT',
   ProjectTeamMember = 'PROJECT_TEAM_MEMBER',
+  Reference = 'REFERENCE',
   TeamMember = 'TEAM_MEMBER'
 }
 

@@ -18,6 +18,7 @@ const recordTypes = {
   [TranslatedRecordType.ProjectTeamMember]: "projectTeamMember",
   [TranslatedRecordType.Capability]: "capability",
   [TranslatedRecordType.JobOpening]: "jobOpening",
+  [TranslatedRecordType.Reference]: "reference",
 } as const satisfies Record<TranslatedRecordType, TranslatedRecord>
 
 // The draft an input saves, rejecting fields its record type does not translate. Text too long for its field is left

@@ -2,6 +2,23 @@
 
 Scheduled jobs that keep the backend healthy, and how to run or check them by hand.
 
+## Deleted uploads cleanup
+
+An image no record uses any more, such as the photo of a deleted reference, is marked deleted on its `uploads` row (`deleted_at`): from then on the web app no longer serves it and exports leave it out. The GraphQL API, which has media storage, then deletes the file and the row right away. The MCP server has no storage access, so `delete_reference` only marks the photo, and a weekly job deletes the files of the marked uploads, then their rows (`purgeDeletedUploads` in `src/services/uploads.ts`). The container installation runs it in the `api` service on Sundays at 04:00 UTC and a minute after the service starts (`src/container/api.ts`), as only the api reaches the storage; on AWS, a scheduled Lambda runs the same cleanup (`src/tasks/uploadCleanup/lambda/entry.ts`):
+
+- Without media storage configured it deletes nothing; the container installation doesn't schedule it then.
+- It handles the oldest marked uploads first, in batches of 50, up to 5000 a run, and stops starting batches before its time budget runs out (15 minutes in the container, the timeout on Lambda), or after 10 failures in a row, as the storage is then most likely down. The next run continues.
+- A file the storage refuses to delete stays marked for the next run. A marked upload a record uses again is unmarked rather than deleted.
+- It logs counts only: `Deleted uploads cleanup: deleted N, failed N (kept for the next run), unmarked N in use again`, and the first failure's error. In the container installation they are in the api's logs; on AWS, in the function's CloudWatch log group.
+
+Any invocation of the Lambda runs it, and running it again is harmless. To run it locally, from `backend`, with the local database and media storage of `.env`:
+
+```bash
+NODE_ENV=development pnpm exec tsx --env-file=.env -e 'import("./src/tasks/uploadCleanup/lambda/entry.ts").then(({ cleanUpDeletedUploads }) => cleanUpDeletedUploads(() => 15 * 60 * 1000)).then((result) => console.log(result))'
+```
+
+To see what is waiting: `select count(*), min(deleted_at) from uploads where deleted_at is not null`.
+
 ## LangGraph checkpoint cleanup
 
 Chats only read the latest checkpoint of a thread, so a weekly job deletes the rest of the `langgraph` checkpoint data every Sunday at 03:00 UTC. The container installation runs it in the `worker` service (`src/container/worker.ts`); on AWS, a scheduled Lambda runs the same cleanup (`src/tasks/checkpointCleanup/lambda/entry.ts`):

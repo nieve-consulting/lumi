@@ -39,6 +39,7 @@ function instructions({ businessName, knowledge, terms }: ToolContext) {
   const records = holds.length ? `${possessive(businessName)} ${listed(holds)}, and ` : ""
 
   return `Lumi holds ${records}the company's own information (founding story, values, mission, vision and contact details).${naming}
+- The team also keeps references in Lumi: quotes from clients and people ${businessName} worked with, which websites reading Lumi's API show once published. Only the admin_ tools read them; Lumi's chatbot doesn't use them.
 - get_* tools need no sign-in and only return information approved for public disclosure. admin_* tools and all writes need an account on ${possessive(businessName)} team.
 - Before creating or linking records, search for existing ones with the admin_ tools and use their ids; never guess ids. When several records could match, ask the user which one they mean.
 - Never invent facts, dates, ratings or ids. Ask the user for required values that are missing.

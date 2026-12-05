@@ -75,11 +75,11 @@ It connects like `db:migrate`, with the `db/` env file `--env` names (`.env` by 
 
 ## Container image
 
-`Dockerfile` builds the image a container installation runs ([Self-hosting](https://docs.lumi.nieve.ai/self-hosting)), from the repository root: `docker build -f backend/Dockerfile .`. Its entry point (`src/container/main.ts`) takes a command: `api` (GraphQL and PDF, port 4000), `agents` (port 4200), `mcp` (the MCP server, port 4300), `worker` (website crawls and the weekly checkpoint cleanup, port 4500), and the one-off `migrate`, `admin-reset` and `checkpoint-cleanup`. Each checks its environment variables at startup (`src/container/config.ts`), and the services answer `GET /health` (`src/container/health.ts`). `pnpm build:container` builds the bundle the image runs into `dist/container`.
+`Dockerfile` builds the image a container installation runs ([Self-hosting](https://docs.lumi.nieve.ai/self-hosting)), from the repository root: `docker build -f backend/Dockerfile .`. Its entry point (`src/container/main.ts`) takes a command: `api` (GraphQL, PDF and the weekly deleted uploads cleanup, port 4000), `agents` (port 4200), `mcp` (the MCP server, port 4300), `worker` (website crawls and the weekly checkpoint cleanup, port 4500), and the one-off `migrate`, `admin-reset` and `checkpoint-cleanup`. Each checks its environment variables at startup (`src/container/config.ts`), and the services answer `GET /health` (`src/container/health.ts`). `pnpm build:container` builds the bundle the image runs into `dist/container`.
 
 ## AWS Lambda adapters
 
-The `*/lambda/` entry points run the same code on AWS Lambda: `ai/agents` (response streaming behind a REST API), `apollo`, `mcp`, `pdfGenerator`, and the tasks `websiteCrawler`, `checkpointCleanup` and `dbMigrations`. This repository doesn't deploy them, and they aren't part of the container installation, but keep them working when you change the code they share. A deployment that uses them must provide:
+The `*/lambda/` entry points run the same code on AWS Lambda: `ai/agents` (response streaming behind a REST API), `apollo`, `mcp`, `pdfGenerator`, and the tasks `websiteCrawler`, `checkpointCleanup`, `uploadCleanup` and `dbMigrations`. This repository doesn't deploy them, and they aren't part of the container installation, but keep them working when you change the code they share. A deployment that uses them must provide:
 
 - **Bundling**: CommonJS with esbuild, `mainFields: ["module", "main"]` for tree-shaking, and `@aws-sdk/*` left out, since the Lambda runtime provides it. The PDF function also leaves out `@sparticuz/chromium` and gets it from a layer.
 - **Migrations**: the `dbMigrations` bundle carries `db/migrations/*.sql` in `migrations/` and `meta/_journal.json` in `migrations/meta/`, beside the handler. It must run, and succeed, before the other functions are updated.
@@ -88,6 +88,7 @@ The `*/lambda/` entry points run the same code on AWS Lambda: `ai/agents` (respo
 - **MCP**: `MCP_BASE_URL` set to the public origin, and secrets through `MCP_SECRET_PARAMETERS` ([src/mcp/README.md](src/mcp/README.md#hosting)).
 - **Crawls**: `WEBSITE_CRAWLER_FUNCTION_NAME` on the GraphQL function, naming the crawler function it invokes asynchronously.
 - **Checkpoint cleanup**: a weekly schedule that sends `{ "dryRun": false }` ([MAINTENANCE.md](MAINTENANCE.md)).
+- **Deleted uploads cleanup**: a weekly schedule, with `S3_UPLOADS_BUCKET_NAME` and `s3:DeleteObject` on that bucket, as for the GraphQL function ([MAINTENANCE.md](MAINTENANCE.md#deleted-uploads-cleanup)). The MCP function needs no storage access.
 
 ## Checks and builds
 
