@@ -10,6 +10,10 @@ import { Button } from "@/components/ui/button"
 interface IProps {
   // Upload key of the saved photo, if any
   savedKey?: string | null
+  // Display URL of the saved photo, for callers that have one rather than its key, e.g. the share link page
+  savedUrl?: string | null
+  // The hint while no photo is picked or removed
+  defaultHint?: string
   // A newly picked photo, uploaded when saving
   picked?: File
   // The saved photo is to be removed when saving
@@ -25,7 +29,17 @@ interface IProps {
 
 // The photo of the person quoted: its preview, with buttons to upload or replace it, to go back to the saved one, and to remove
 // it. Nothing is saved until the form is
-export default function PhotoField({ savedKey, picked, removed, onPick, onClearPicked, onRemovedChange, disabled = false }: IProps) {
+export default function PhotoField({
+  savedKey,
+  savedUrl,
+  defaultHint = "A square photo of the person quoted works best.",
+  picked,
+  removed,
+  onPick,
+  onClearPicked,
+  onRemovedChange,
+  disabled = false,
+}: IProps) {
   const input = useRef<HTMLInputElement>(null)
   // Takes the focus when the button clicked goes away, so keyboard users aren't sent back to the top of the page
   const uploadButton = useRef<HTMLButtonElement>(null)
@@ -35,8 +49,9 @@ export default function PhotoField({ savedKey, picked, removed, onPick, onClearP
   const [error, setError] = useState<string>()
   const pickedSrc = picked && preview?.file === picked ? preview.src : undefined
 
-  const saved = Boolean(savedKey && !removed)
-  const savedSrc = saved ? `/media/${savedKey}?w=160&h=160` : undefined
+  const hasSaved = Boolean(savedKey || savedUrl)
+  const saved = hasSaved && !removed
+  const savedSrc = saved ? (savedKey ? `/media/${savedKey}?w=160&h=160` : (savedUrl ?? undefined)) : undefined
   const src = pickedSrc ?? savedSrc
 
   function pick(file: File) {
@@ -60,9 +75,9 @@ export default function PhotoField({ savedKey, picked, removed, onPick, onClearP
       ? saved
         ? "The new photo replaces the current one when you save."
         : "The photo is uploaded when you save."
-      : removed && savedKey
+      : removed && hasSaved
         ? "The photo will be removed when you save."
-        : "A square photo of the person quoted works best."
+        : defaultHint
 
   return (
     <div className="flex items-center gap-4">
@@ -117,7 +132,7 @@ export default function PhotoField({ savedKey, picked, removed, onPick, onClearP
               Remove photo
             </Button>
           )}
-          {!picked && removed && savedKey && (
+          {!picked && removed && hasSaved && (
             <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => act(() => onRemovedChange(false))}>
               <Undo2 aria-hidden className="mr-1 size-4" />
               Undo remove

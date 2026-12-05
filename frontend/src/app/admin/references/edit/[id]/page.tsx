@@ -40,6 +40,14 @@ async function getReference(id: string): Promise<Reference> {
           photo_key
           published
           featured
+          approval {
+            status
+            approved_at
+            edited_after_approval
+            link_created_at
+            link_approved
+            link_token
+          }
           projects(includeUnpublished: true) {
             id
             name

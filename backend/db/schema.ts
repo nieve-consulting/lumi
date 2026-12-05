@@ -718,12 +718,52 @@ export const references = pgTable("references", {
   // Picked by the team to showcase, such as on a website's home page. Shared by every language; the public only sees it on
   // published references, since it never sees unpublished ones
   featured: boolean("featured").notNull().default(false),
+  // When the person last approved the reference through a share link, and a hash of their fields as they approved them
+  // (src/services/referenceShareLinks.ts), which tells whether the team edited them since. Null if they never approved
+  approved_at: timestamp("approved_at"),
+  approved_version: varchar("approved_version", { length: 64 }),
 })
 
 export const referenceRelations = relations(references, ({ many, one }) => ({
   projects: many(projectReferences),
   photo: one(uploads, { fields: [references.photo_key], references: [uploads.key] }),
   translations: many(referenceTranslations),
+  shareLinks: many(referenceShareLinks),
+}))
+
+// Links the team sends the person quoted to review, edit and approve their reference without an account. The team can copy a
+// link again until it is revoked. A link stops working once revoked, and only
+// shows the reference read-only once approved. Creating a link revokes the reference's earlier ones, so at most one is not
+// revoked (src/services/referenceShareLinks.ts)
+export const referenceShareLinks = pgTable(
+  "reference_share_links",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .default(sql`gen_random_uuid()`),
+    reference_id: uuid("reference_id")
+      .references(() => references.id, { onDelete: "cascade" })
+      .notNull(),
+    // The link's token: 32 random bytes in base64url. Kept, rather than only its hash, so the team can copy the link again
+    // until it is revoked; it only opens this reference, and only the person's fields
+    token: varchar("token", { length: 43 }).notNull().unique(),
+    created_at: timestamp("created_at")
+      .notNull()
+      .default(sql`now()`),
+    revoked_at: timestamp("revoked_at"),
+    // When the person approved the reference through the link
+    approved_at: timestamp("approved_at"),
+  },
+  (table) => [
+    index("reference_share_links_reference_id_idx").on(table.reference_id),
+    uniqueIndex("reference_share_links_current_idx")
+      .on(table.reference_id)
+      .where(sql`${table.revoked_at} is null`),
+  ]
+)
+
+export const referenceShareLinkRelations = relations(referenceShareLinks, ({ one }) => ({
+  reference: one(references, { fields: [referenceShareLinks.reference_id], references: [references.id] }),
 }))
 
 // The English text is required too, which the services and the admin forms check

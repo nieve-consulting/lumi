@@ -34,6 +34,7 @@ import { assertImageUploads, MediaStorageNotConfiguredError, settleAfterCreate, 
 import { createReference, linkUploadToReferencePhoto, removeReferencePhoto, updateReference, type ReferenceSaveInput } from "../../actions"
 import PhotoField from "./PhotoField"
 import ProjectsSelect, { type ProjectOption } from "./ProjectsSelect"
+import ReferenceApproval from "./ReferenceApproval"
 import {
   MAX_TEXT_LENGTH,
   referenceContentFields,
@@ -282,6 +283,9 @@ export default function ReferenceForm({ reference, projects, language: initialLa
             </FormItem>
           )}
         />
+        {reference && (
+          <ReferenceApproval referenceId={reference.id} name={reference.name} published={reference.published} approval={reference.approval} />
+        )}
         <FormField
           control={form.control}
           name="published"
@@ -293,7 +297,10 @@ export default function ReferenceForm({ reference, projects, language: initialLa
                   <Switch checked={field.value} onCheckedChange={field.onChange} disabled={translating} />
                 </FormControl>
               </div>
-              <FormDescription>Let sites reading Lumi show this reference. Publish it once the person has agreed to be quoted.</FormDescription>
+              <FormDescription>
+                Let sites reading Lumi show this reference. Publish it once the person has agreed to be quoted; approving it through a share link
+                publishes it too.
+              </FormDescription>
               <FormMessage />
             </FormItem>
           )}

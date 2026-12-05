@@ -1,12 +1,28 @@
+import { isMediaStorageConfigured } from "@/apollo/sources/s3Source"
 import type { Context } from "@/apollo/types"
-import { Resolvers } from "@/generated/graphql"
+import { ReferenceApprovalStatus, Resolvers } from "@/generated/graphql"
 import { mediaUrl } from "@/services/media"
+import { isoOrNull } from "@/services/records"
+import {
+  assertEditableShareLink,
+  createReferenceShareLink,
+  getSharedReference,
+  linkSharedReferencePhoto,
+  loadReferenceApprovals,
+  removeSharedReferencePhoto,
+  revokeReferenceShareLink,
+  saveSharedReference,
+  ShareLinkError,
+  type SharedReference,
+  type SharedReferenceInput,
+} from "@/services/referenceShareLinks"
 import { currentContent, type LocalizedContent, type RecordTranslation } from "@/services/translations"
 import type { references } from "@db/schema"
 import type { Language } from "@lumi/shared-contracts/language"
 import { GraphQLError } from "graphql"
 
 import { translationsForGraphQL } from "../translations"
+import { createImageUpload } from "../uploads/createImageUpload"
 import { deleteUploadedFile } from "../uploads/deleteUploadedFile"
 import { asGraphQLError, checkAdmin, parseLanguage, parseOptionalLanguage } from "../validation"
 
@@ -102,12 +118,114 @@ async function removeReferencePhoto(referenceId: string, context: Context) {
   return true
 }
 
+const STATUSES = {
+  DRAFT: ReferenceApprovalStatus.Draft,
+  AWAITING_APPROVAL: ReferenceApprovalStatus.AwaitingApproval,
+  PUBLISHED: ReferenceApprovalStatus.Published,
+} as const
+
+// The reference's approval. Its English content and share link are read apart from the reference's content, which may be in
+// another language
+async function getApproval(id: string, context: Context) {
+  const approval = (await loadReferenceApprovals(context.drizzle, [id])).get(id)
+  if (!approval) throw notFound()
+  return {
+    ...approval,
+    status: STATUSES[approval.status],
+    approved_at: isoOrNull(approval.approved_at),
+    link_created_at: isoOrNull(approval.link_created_at),
+  }
+}
+
+async function createShareLink(referenceId: string, context: Context) {
+  if (!(await findReference(referenceId, context))) throw notFound()
+  try {
+    const link = await createReferenceShareLink(context.drizzle, referenceId)
+    return { token: link.token, created_at: link.created_at.toISOString() }
+  } catch (error) {
+    asGraphQLError(error)
+  }
+}
+
+async function revokeShareLink(referenceId: string, context: Context) {
+  if (!(await findReference(referenceId, context))) throw notFound()
+  try {
+    return await revokeReferenceShareLink(context.drizzle, referenceId)
+  } catch (error) {
+    asGraphQLError(error)
+  }
+}
+
+// Share link operations
+
+// One error for an unknown or revoked token, whatever it names, so a token reveals nothing
+const shareLinkInvalid = () => new GraphQLError("This link is no longer valid", { extensions: { code: "SHARE_LINK_INVALID" } })
+const shareLinkApproved = () =>
+  new GraphQLError("This reference was approved through this link, so it can't be changed any more", {
+    extensions: { code: "SHARE_LINK_APPROVED" },
+  })
+
+// Runs a share link operation, turning its errors into GraphQL ones: a link that can't be used, or invalid input
+async function throughShareLink<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (error) {
+    if (error instanceof ShareLinkError) throw error.reason === "approved" ? shareLinkApproved() : shareLinkInvalid()
+    asGraphQLError(error)
+  }
+}
+
+function toSharedReference(reference: SharedReference) {
+  return {
+    name: reference.name,
+    position: reference.position,
+    company: reference.company,
+    text: reference.text,
+    linkedin_url: reference.linkedin_url,
+    photo_url: mediaUrl(reference.photo_key, { w: 200, h: 200 }),
+    approved: reference.approved_at !== null,
+    approved_at: isoOrNull(reference.approved_at),
+    photo_upload_available: isMediaStorageConfigured(),
+  }
+}
+
+async function readSharedReference(token: string, context: Context) {
+  const reference = await getSharedReference(context.drizzle, token)
+  return reference ? toSharedReference(reference) : null
+}
+
+async function saveShared(token: string, input: SharedReferenceInput, approve: boolean, context: Context) {
+  return toSharedReference(await throughShareLink(() => saveSharedReference(context.drizzle, token, input, { approve })))
+}
+
+async function createSharedUpload(token: string, contentType: string, context: Context) {
+  await throughShareLink(() => assertEditableShareLink(context.drizzle, token))
+  return createImageUpload(context, contentType)
+}
+
+// The photo it replaced goes once the reference no longer uses it
+async function linkSharedPhoto(token: string, key: string, context: Context) {
+  const { replaced } = await throughShareLink(() => linkSharedReferencePhoto(context.drizzle, token, key))
+  if (replaced && replaced !== key) await deleteUploadedFile(context, replaced)
+  return true
+}
+
+async function removeSharedPhoto(token: string, context: Context) {
+  const removed = await throughShareLink(() => removeSharedReferencePhoto(context.drizzle, token))
+  if (removed) await deleteUploadedFile(context, removed)
+  return true
+}
+
 export const referenceResolvers: Resolvers = {
   Query: {
     references: async (_, { language, missingLanguage, includeUnpublished, featured }, context) =>
       getReferences(context, parseLanguage(language), parseOptionalLanguage(missingLanguage), includeUnpublished ?? false, featured ?? undefined),
     reference: async (_, { id, language, includeUnpublished }, context) =>
       getReference(id, context, parseLanguage(language), includeUnpublished ?? false),
+    sharedReference: async (_, { token }, context) => readSharedReference(token, context),
+  },
+  Reference: {
+    approval: async (reference, _, context) => getApproval(reference.id, context),
   },
   Project: {
     references: async (project, { includeUnpublished }, context) =>
@@ -136,5 +254,12 @@ export const referenceResolvers: Resolvers = {
     deleteReference: async (_, { id }, context) => deleteReference(id, context),
     linkUploadToReferencePhoto: async (_, { key, referenceId }, context) => linkUploadToReferencePhoto(referenceId, key, context),
     removeReferencePhoto: async (_, { referenceId }, context) => removeReferencePhoto(referenceId, context),
+    createReferenceShareLink: async (_, { referenceId }, context) => createShareLink(referenceId, context),
+    revokeReferenceShareLink: async (_, { referenceId }, context) => revokeShareLink(referenceId, context),
+    saveSharedReference: async (_, { token, input }, context) => saveShared(token, input, false, context),
+    approveSharedReference: async (_, { token, input }, context) => saveShared(token, input, true, context),
+    createSharedReferenceUpload: async (_, { token, contentType }, context) => createSharedUpload(token, contentType, context),
+    linkUploadToSharedReferencePhoto: async (_, { token, key }, context) => linkSharedPhoto(token, key, context),
+    removeSharedReferencePhoto: async (_, { token }, context) => removeSharedPhoto(token, context),
   },
 }

@@ -37,6 +37,12 @@ const nextConfig = {
           { key: "X-Frame-Options", value: "DENY" },
         ],
       },
+      // Reference share links carry their token in the URL, which no request from the page may pass on. Last, so it overrides
+      // the Referrer-Policy above
+      {
+        source: "/references/:path*",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      },
     ]
   },
   // Admin pages from before consultants and skills became team members and capabilities, so bookmarks keep working

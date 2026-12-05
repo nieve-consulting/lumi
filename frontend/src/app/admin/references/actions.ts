@@ -4,9 +4,11 @@ import { revalidatePath } from "next/cache"
 import type {
   Mutation,
   MutationCreateReferenceArgs,
+  MutationCreateReferenceShareLinkArgs,
   MutationDeleteReferenceArgs,
   MutationLinkUploadToReferencePhotoArgs,
   MutationRemoveReferencePhotoArgs,
+  MutationRevokeReferenceShareLinkArgs,
   MutationUpdateReferenceArgs,
   ReferenceInput,
 } from "@/generated/graphql"
@@ -131,4 +133,62 @@ export async function removeReferencePhoto(referenceId: string) {
 
   revalidatePath("/admin/references", "layout")
   return data?.removeReferencePhoto
+}
+
+// Share links let the person quoted review, edit and approve their reference (/references/<token>). A server action's thrown
+// message doesn't reach the browser in production, so failures are answers
+
+export type CreateReferenceShareLinkResult = { ok: true; token: string; createdAt: string } | { ok: false; error: string }
+
+// Creates a share link, which stops the reference's earlier link working
+export async function createReferenceShareLink(referenceId: string): Promise<CreateReferenceShareLinkResult> {
+  const client = await getAdminClient()
+
+  try {
+    const { data } = await client.mutate<Mutation, MutationCreateReferenceShareLinkArgs>({
+      mutation: gql`
+        mutation ($referenceId: ID!) {
+          createReferenceShareLink(referenceId: $referenceId) {
+            token
+            created_at
+          }
+        }
+      `,
+      variables: { referenceId },
+      fetchPolicy: "no-cache",
+    })
+    const link = data?.createReferenceShareLink
+    if (!link) throw new Error("The API answered without data")
+    revalidatePath("/admin/references", "layout")
+    return { ok: true, token: link.token, createdAt: link.created_at }
+  } catch (error) {
+    console.error("Creating a reference share link failed", (error as Error).message)
+    return { ok: false, error: "The link couldn't be created. Try again in a moment." }
+  }
+}
+
+export type RevokeReferenceShareLinkResult = { ok: true } | { ok: false; error: string }
+
+// Revokes the reference's share link, so opening it says it's no longer valid
+export async function revokeReferenceShareLink(referenceId: string): Promise<RevokeReferenceShareLinkResult> {
+  const client = await getAdminClient()
+
+  try {
+    // False when there was no link, e.g. another admin revoked it: either way there is none now
+    await client.mutate<Mutation, MutationRevokeReferenceShareLinkArgs>({
+      mutation: gql`
+        mutation ($referenceId: ID!) {
+          revokeReferenceShareLink(referenceId: $referenceId)
+        }
+      `,
+      variables: { referenceId },
+      fetchPolicy: "no-cache",
+    })
+  } catch (error) {
+    console.error("Revoking a reference share link failed", (error as Error).message)
+    return { ok: false, error: "The link couldn't be revoked. Try again in a moment." }
+  }
+
+  revalidatePath("/admin/references", "layout")
+  return { ok: true }
 }
