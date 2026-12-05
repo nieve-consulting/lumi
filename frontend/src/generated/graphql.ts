@@ -1159,6 +1159,8 @@ export type Project = {
   end_date?: Maybe<Scalars['String']['output']>;
   /** Content fields returned in English because the translation in language leaves them untranslated; empty when the whole record came back in language */
   fallback_fields: Array<Scalars['String']['output']>;
+  /** Picked by the team to showcase, such as on a website's home page. Shared by every language. Unpublished projects are only returned with includeUnpublished, so the public never sees one as featured */
+  featured: Scalars['Boolean']['output'];
   id: Scalars['ID']['output'];
   image_key?: Maybe<Scalars['ID']['output']>;
   industry?: Maybe<Scalars['String']['output']>;
@@ -1221,6 +1223,8 @@ export type ProjectInput = {
   client_id?: InputMaybe<Scalars['ID']['input']>;
   description?: InputMaybe<Scalars['String']['input']>;
   end_date?: InputMaybe<Scalars['String']['input']>;
+  /** Picked to showcase; omitted leaves it as it is, and a new project is not featured. Saved only in English, as it is shared by every language */
+  featured?: InputMaybe<Scalars['Boolean']['input']>;
   industry?: InputMaybe<Scalars['String']['input']>;
   location: Scalars['String']['input'];
   name: Scalars['String']['input'];
@@ -1402,7 +1406,7 @@ export type Query = {
   project?: Maybe<Project>;
   /** The project with its content in the language, English by default, as projects returns it. An unpublished project is not found unless includeUnpublished */
   projectBySlug?: Maybe<Project>;
-  /** Projects with their content in the language, English by default, and their nested records too: one with no translation in it, or an outdated one (English changed after it was saved), is returned in English. missingLanguage keeps those with content left to translate into it: the project has no translation in it, not even a draft, or one of its team member contributions with English text has none. Only published projects unless includeUnpublished */
+  /** Projects with their content in the language, English by default, and their nested records too: one with no translation in it, or an outdated one (English changed after it was saved), is returned in English. missingLanguage keeps those with content left to translate into it: the project has no translation in it, not even a draft, or one of its team member contributions with English text has none. Only published projects unless includeUnpublished. featured true keeps only featured projects, false only those that are not; omitted, both */
   projects?: Maybe<Array<Maybe<Project>>>;
   /** The public business settings, or null until the installation is set up */
   publicBusinessSettings?: Maybe<PublicBusinessSettings>;
@@ -1515,6 +1519,7 @@ export type QueryProjectBySlugArgs = {
 
 
 export type QueryProjectsArgs = {
+  featured?: InputMaybe<Scalars['Boolean']['input']>;
   includeUnpublished?: InputMaybe<Scalars['Boolean']['input']>;
   language?: InputMaybe<Scalars['String']['input']>;
   missingLanguage?: InputMaybe<Scalars['String']['input']>;

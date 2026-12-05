@@ -582,6 +582,9 @@ export const projects = pgTable("projects", {
   webpage: varchar("url", { length: 256 }),
   // Approved for external disclosure (public chatbot and anonymous MCP reads)
   published: boolean("published").notNull().default(false),
+  // Picked by the team to showcase, such as on a website's home page. Shared by every language; the public only sees it on
+  // published projects, since it never sees unpublished ones
+  featured: boolean("featured").notNull().default(false),
 })
 
 export const projectRelations = relations(projects, ({ many, one }) => ({

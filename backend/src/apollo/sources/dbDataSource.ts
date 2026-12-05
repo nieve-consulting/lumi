@@ -590,12 +590,18 @@ export default class DbDataSource {
   // Projects
 
   // Published projects, or every project with includeUnpublished, optionally only those with content left to translate into
-  // missingLanguage, their contributions' included
-  async getProjects(missingLanguage?: Language, includeUnpublished = false) {
+  // missingLanguage, their contributions' included, and only those featured or not
+  async getProjects(missingLanguage?: Language, includeUnpublished = false, featured?: boolean) {
     return this.dbConnection
       .select()
       .from(projects)
-      .where(and(includeUnpublished ? undefined : isPublicProject, missingLanguage ? projectMissingTranslation(missingLanguage) : undefined))
+      .where(
+        and(
+          includeUnpublished ? undefined : isPublicProject,
+          missingLanguage ? projectMissingTranslation(missingLanguage) : undefined,
+          featured === undefined ? undefined : eq(projects.featured, featured)
+        )
+      )
       .orderBy(asc(projects.start_date))
   }
 
@@ -646,6 +652,7 @@ export default class DbDataSource {
         end_date: input.end_date ? new Date(input.end_date) : null,
         location: input.location as ProjectLocationEnum,
         published: input.published ?? undefined,
+        featured: input.featured ?? undefined,
       }
       return createInEnglish(
         tx,
@@ -671,6 +678,7 @@ export default class DbDataSource {
         client_id: input.client_id || null,
         location: input.location as ProjectLocationEnum,
         published: input.published ?? undefined,
+        featured: input.featured ?? undefined,
       }
       await this.dbConnection.transaction(async (tx) => {
         await saveInLanguage(tx, "project", { project_id: id }, language, values, (set) => tx.update(projects).set(set).where(eq(projects.id, id)))

@@ -32,6 +32,7 @@ async function getProjects() {
           summary
           description
           published
+          featured
           translations {
             language
             outdated

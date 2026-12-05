@@ -3,10 +3,11 @@
 import Image from "next/image"
 import { Project } from "@/generated/graphql"
 import { Column, ColumnDef } from "@tanstack/react-table"
-import { ImageOff } from "lucide-react"
+import { ImageOff, Star } from "lucide-react"
 import { DateTime } from "luxon"
 
 import type { DataTableFeatures } from "@/lib/dataTable"
+import { cn } from "@/lib/utils"
 import { selectionColumn } from "@/app/admin/components/selectionColumn"
 import { useSourceLabels } from "@/app/admin/components/SourceLabelsProvider"
 import { DataTableColumnHeader } from "@/app/admin/components/table/DataTableColumnHeader"
@@ -105,6 +106,18 @@ export const projectColumns = (showsTeamMembers: boolean): ColumnDef<DataTableFe
         </div>
       )
     },
+  },
+  {
+    accessorKey: "featured",
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Featured" />,
+    // Muted while unpublished, as the public doesn't see it yet
+    cell: ({ row }) =>
+      row.original.featured ? (
+        <span className={cn("flex items-center gap-1 font-medium", !row.original.published && "text-muted-foreground")}>
+          <Star size={16} className="fill-current" aria-hidden />
+          Featured
+        </span>
+      ) : null,
   },
   ...translationColumns<Project>({
     getHref: (project, language) => withLanguageParam(`/admin/projects/edit/${project.id}`, language),

@@ -8,7 +8,7 @@ import { requireTeam, type ServiceContext } from "./context"
 import { concurrently, type Queryable, type Tx } from "./db"
 import { conflict, mapDbError, notFound } from "./errors"
 import { mediaUrl } from "./media"
-import { idempotencyKeyField, runMutation } from "./mutations"
+import { idempotencyKeyField, runMutation, type MutationOutcome } from "./mutations"
 import {
   containsPattern,
   listInputShape,
@@ -124,6 +124,11 @@ const teamClientRefSchema = clientRefSchema.extend({ published: z.boolean() })
 export const teamProjectSummarySchema = publicProjectSummarySchema.extend({
   client: teamClientRefSchema.nullable(),
   published: z.boolean().describe("Approved for external disclosure; changed with publish_record and unpublish_record"),
+  featured: z
+    .boolean()
+    .describe(
+      "Picked by the team to showcase, such as on a website's home page. The public GraphQL API returns it only while the project is published; the public MCP reads don't include it"
+    ),
   translations: translationStatusSchema,
   created_at: timestampSchema,
   updated_at: timestampSchema,
@@ -177,6 +182,11 @@ const projectFields = {
   industry: shortTextField(50, "Industry, e.g. Energy"),
   type: shortTextField(50, "Kind of project, e.g. IoT platform"),
   client_id: uuidField("Existing client (customer) id from admin_get_clients"),
+  featured: z
+    .boolean()
+    .describe(
+      "Showcase the project, such as on a website's home page that lists featured projects; a new project is not featured. Only set it when the user asks; it only has an effect while the project is published"
+    ),
 }
 
 const contributionDescription = longTextField("What the team member did on the project")
@@ -201,6 +211,7 @@ export const createProjectInput = z.object({
   industry: projectFields.industry.optional(),
   type: projectFields.type.optional(),
   client_id: projectFields.client_id.optional(),
+  featured: projectFields.featured.optional(),
   translation: translationInput({
     name: projectFields.name,
     summary: projectFields.summary,
@@ -231,6 +242,7 @@ export const projectPatchFields = {
   industry: projectFields.industry.nullable().optional(),
   type: projectFields.type.nullable().optional(),
   client_id: projectFields.client_id.nullable().optional().describe("Existing client id, or null to remove the client"),
+  featured: projectFields.featured.optional(),
 }
 
 export const updateProjectInput = z.object({
@@ -472,6 +484,7 @@ function projectVersion(
     webpage: project.webpage,
     client_id: project.client_id,
     published: project.published,
+    featured: project.featured,
     content: content.project.version({ project_id: project.id }),
     capability_ids: [...capabilityIds].sort(),
     team_members: contributions
@@ -500,6 +513,7 @@ export async function loadTeamProject(db: Queryable, id: string, language?: Read
     ...summaryFields(localized, { detail: true }),
     client: row.client,
     published: project.published,
+    featured: project.featured,
     translations: translationStatus(content.project.translations({ project_id: id })),
     created_at: iso(project.created_at),
     updated_at: iso(project.updated_at),
@@ -629,6 +643,7 @@ export async function listTeamProjects(ctx: ServiceContext, input: z.infer<typeo
       ...summaryFields(localizeProject(project, content)),
       client,
       published: project.published,
+      featured: project.featured,
       translations: translationStatus(content.translations({ project_id: project.id })),
       created_at: iso(project.created_at),
       updated_at: iso(project.updated_at),
@@ -649,6 +664,19 @@ export async function findProjectBySlug(ctx: ServiceContext, slug: string) {
 }
 
 // Team writes
+
+// A replay returns the result as it was stored. One stored before projects had featured lacks it, which the tools' output
+// schemas require; no project was featured then
+function withFeatured<T extends TeamProject>(project: T): T {
+  return (project as Partial<TeamProject>).featured === undefined ? { ...project, featured: false } : project
+}
+
+const replayedProject = <T extends TeamProject>(outcome: MutationOutcome<T>) => ({ ...outcome, result: withFeatured(outcome.result) })
+
+const replayedLinkedProject = <T extends { project: TeamProject }>(outcome: MutationOutcome<T>) => ({
+  ...outcome,
+  result: { ...outcome.result, project: withFeatured(outcome.result.project) },
+})
 
 async function lockProject(tx: Tx, id: string) {
   const [project] = await tx.select().from(projects).where(eq(projects.id, id)).for("update")
@@ -750,6 +778,7 @@ export async function createProject(ctx: ServiceContext, { idempotency_key, sour
           location: payload.location,
           webpage: payload.webpage,
           client_id: payload.client_id,
+          featured: payload.featured,
         })
         .returning({ id: projects.id })
         .catch((error) => mapDbError(error, "project"))
@@ -769,7 +798,7 @@ export async function createProject(ctx: ServiceContext, { idempotency_key, sour
 
       return loadTeamProject(tx, id)
     }
-  )
+  ).then(replayedProject)
 }
 
 export async function updateProject(ctx: ServiceContext, { idempotency_key, ...payload }: z.infer<typeof updateProjectInput>) {
@@ -802,7 +831,7 @@ export async function updateProject(ctx: ServiceContext, { idempotency_key, ...p
 
       return loadTeamProject(tx, payload.id, language)
     }
-  )
+  ).then(replayedProject)
 }
 
 // The project and the contribution, read in the language
@@ -855,7 +884,7 @@ export async function addTeamMemberToProject(ctx: ServiceContext, { idempotency_
 
       return contributionResult(tx, payload.project_id, payload.team_member_id)
     }
-  )
+  ).then(replayedLinkedProject)
 }
 
 export async function updateProjectContribution(
@@ -898,7 +927,7 @@ export async function updateProjectContribution(
 
       return contributionResult(tx, payload.project_id, payload.team_member_id, language)
     }
-  )
+  ).then(replayedLinkedProject)
 }
 
 export const addCapabilitiesResultSchema = z.object({
@@ -937,5 +966,5 @@ export async function addCapabilitiesToProject(ctx: ServiceContext, { idempotenc
         already_linked_capability_ids: payload.capability_ids.filter((id) => linked.has(id)),
       }
     }
-  )
+  ).then(replayedLinkedProject)
 }

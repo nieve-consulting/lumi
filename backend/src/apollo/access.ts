@@ -70,6 +70,7 @@ const READ_ONLY_TYPE_FIELDS: Record<string, string[]> = {
     "image_key",
     "description",
     "published",
+    "featured",
     "client",
     "teamMembers",
     "capabilities",

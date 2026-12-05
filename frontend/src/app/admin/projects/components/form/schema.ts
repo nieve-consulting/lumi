@@ -31,6 +31,7 @@ const staticSchema = z.object({
   webpage: z.union([z.string().url({ message: "Invalid URL" }), z.string().length(0)]),
   project_image: z.instanceof(File).optional(),
   published: z.boolean(),
+  featured: z.boolean(),
 })
 
 export const projectSchemaFactory = (clients: Client[]) =>

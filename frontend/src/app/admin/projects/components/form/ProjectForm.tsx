@@ -111,6 +111,7 @@ function projectFormValues(project: Project | undefined, language: Language): Pr
     webpage: project?.webpage || "",
     url_slug: project?.url_slug || "",
     published: project?.published ?? false,
+    featured: project?.featured ?? false,
     teamMembers:
       project?.teamMembers?.map((c) => {
         if (c?.teamMember) {
@@ -243,7 +244,14 @@ export default function ProjectForm({ project, language: initialLanguage = DEFAU
       } else if (project) {
         await assertImageUploads([data.project_image])
         const updatePromises: Promise<unknown>[] = [
-          updateProject(project.id, { ...data, teamMembers: undefined, capabilities: undefined, project_image: undefined }),
+          updateProject(project.id, {
+            ...data,
+            teamMembers: undefined,
+            capabilities: undefined,
+            project_image: undefined,
+            // Sent only when changed here, so saving other edits doesn't undo a change made elsewhere since the form loaded
+            featured: data.featured !== (project.featured ?? false) ? data.featured : undefined,
+          }),
         ]
 
         const newTeamMembers: ProjectTeamMemberSchema[] = []
@@ -587,6 +595,25 @@ export default function ProjectForm({ project, language: initialLanguage = DEFAU
                 </FormControl>
               </div>
               <FormDescription>Show this record in the public chatbot and to anonymous ChatGPT users.</FormDescription>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="featured"
+          render={({ field }) => (
+            <FormItem>
+              <div className="flex items-center space-x-2">
+                <FormLabel>Featured</FormLabel>
+                <FormControl>
+                  <Switch checked={field.value} onCheckedChange={field.onChange} disabled={translating} />
+                </FormControl>
+              </div>
+              <FormDescription>
+                Highlight this record on sites that show a hand-picked few, such as a home page. Only applies while it&apos;s published; the
+                chatbot&apos;s answers don&apos;t change.
+              </FormDescription>
               <FormMessage />
             </FormItem>
           )}
