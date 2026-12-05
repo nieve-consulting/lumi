@@ -18,6 +18,7 @@ import {
   expectedVersionField,
   idSchema,
   iso,
+  isoOrNull,
   localizedAs,
   localizedShape,
   patchSchema,
@@ -32,6 +33,7 @@ import {
   writeLanguageField,
   type RecordContent,
 } from "./records"
+import { loadReferenceApprovals, referenceApprovalStatuses, type ReferenceApproval } from "./referenceShareLinks"
 import { assertUnique, MAX_LINKS_PER_CALL, MAX_REFERENCE_TEXT, nameField, urlField, uuidField } from "./rules"
 import { contentSql, loadContentOf, missingTranslation, saveContent, splitContent, type ReadLanguage } from "./translations"
 import { markUploadDeleted } from "./uploads"
@@ -68,6 +70,19 @@ export const teamReferenceSchema = z.object({
       "Picked by the team to showcase, such as on a website's home page. The public GraphQL API returns it only while the reference is published"
     ),
   projects: nestedSchema(referenceProjectSchema).describe("Projects whose page shows the reference, most recent first"),
+  approval: z
+    .object({
+      status: z
+        .enum(referenceApprovalStatuses)
+        .describe(
+          "PUBLISHED when published, however it was; AWAITING_APPROVAL when the team shared a link for the person to approve it and they haven't yet; DRAFT otherwise"
+        ),
+      approved_at: timestampSchema.nullable().describe("When the person approved the reference through a share link; null if they never did"),
+      edited_after_approval: z
+        .boolean()
+        .describe("The person's name, position, company, quote, LinkedIn profile or photo changed since they approved them"),
+    })
+    .describe("Where the reference stands in getting the person's approval, through share links only Lumi's admin interface creates"),
   ...localizedShape,
   translations: translationStatusSchema,
   version: versionSchema.describe("Reference version, covering its fields, photo and project links"),
@@ -205,7 +220,12 @@ async function referenceProjects(db: Queryable, referenceIds: string[], language
   return byReference
 }
 
-function toTeamReference(reference: ReferenceRow, content: ReferenceContent, linked: ReferenceProject[]): TeamReference {
+function toTeamReference(
+  reference: ReferenceRow,
+  content: ReferenceContent,
+  linked: ReferenceProject[],
+  approval: ReferenceApproval | undefined
+): TeamReference {
   const key = { reference_id: reference.id }
   const localized = content.localize(reference, key)
 
@@ -220,6 +240,12 @@ function toTeamReference(reference: ReferenceRow, content: ReferenceContent, lin
     published: reference.published,
     featured: reference.featured,
     projects: nested(linked),
+    // Without the share link's details, which only the admin interface shows. A reference deleted between its reads has none
+    approval: {
+      status: approval?.status ?? (reference.published ? "PUBLISHED" : "DRAFT"),
+      approved_at: isoOrNull(approval?.approved_at ?? reference.approved_at),
+      edited_after_approval: approval?.edited_after_approval ?? false,
+    },
     ...localizedAs(localized),
     translations: translationStatus(content.translations(key)),
     version: referenceVersion(
@@ -248,8 +274,12 @@ export async function loadTeamReference(db: Queryable, id: string, language?: Re
   const [reference] = await db.select().from(references).where(eq(references.id, id))
   if (!reference) throw notFound("reference", id)
 
-  const [content, linked] = await concurrently(db, [() => referenceContent(db, [id], language), () => referenceProjects(db, [id], language)])
-  return toTeamReference(reference, content, linked.get(id) ?? [])
+  const [content, linked, approvals] = await concurrently(db, [
+    () => referenceContent(db, [id], language),
+    () => referenceProjects(db, [id], language),
+    () => loadReferenceApprovals(db, [id]),
+  ])
+  return toTeamReference(reference, content, linked.get(id) ?? [], approvals.get(id))
 }
 
 // Team reads
@@ -287,12 +317,13 @@ export async function listTeamReferences(
     .limit(window.fetch)
     .offset(window.offset)
   const ids = rows.map(({ id }) => id)
-  const [content, linked] = await concurrently(ctx.db, [
+  const [content, linked, approvals] = await concurrently(ctx.db, [
     () => referenceContent(ctx.db, ids, language),
     () => referenceProjects(ctx.db, ids, language),
+    () => loadReferenceApprovals(ctx.db, ids),
   ])
 
-  return window.toPage(rows.map((reference) => toTeamReference(reference, content, linked.get(reference.id) ?? [])))
+  return window.toPage(rows.map((reference) => toTeamReference(reference, content, linked.get(reference.id) ?? [], approvals.get(reference.id))))
 }
 
 export async function getTeamReference(ctx: ServiceContext, id: string, { language }: DetailOptions = {}) {

@@ -27,6 +27,11 @@ async function getReferences() {
           photo_key
           published
           featured
+          approval {
+            status
+            approved_at
+            edited_after_approval
+          }
           projects(includeUnpublished: true) {
             id
             name

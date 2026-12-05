@@ -19,15 +19,8 @@
     {
       "idx": 2,
       "version": "7",
-      "when": 1796466016977,
-      "tag": "0002_featured_projects",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1796472438295,
-      "tag": "0003_references",
+      "when": 1796475325944,
+      "tag": "0002_featured_projects_and_references",
       "breakpoints": true
     }
   ]

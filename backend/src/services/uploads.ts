@@ -33,7 +33,7 @@ export async function markUploadDeleted(db: Queryable, key: string) {
 type PurgeOutcome = { outcome: "deleted" | "skipped" | "in_use" } | { outcome: "failed"; error?: string }
 
 // Whether a record references the upload
-async function isInUse(db: Queryable, key: string) {
+export async function isInUse(db: Queryable, key: string) {
   for (const { table, column } of uploadKeyColumns()) {
     if ((await db.select({ key: column }).from(table).where(eq(column, key)).limit(1)).length) return true
   }

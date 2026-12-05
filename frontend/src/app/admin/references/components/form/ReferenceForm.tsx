@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback } from "react"
+import { useCallback, useRef } from "react"
 import { useRouter } from "next/navigation"
 import type { Reference } from "@/generated/graphql"
 import { inSentence } from "@lumi/shared-contracts/knowledge"
@@ -31,9 +31,17 @@ import { translatableFields, useAiTranslation } from "@/app/admin/components/tra
 import { useTranslatableForm } from "@/app/admin/components/translations/useTranslatableForm"
 import { assertImageUploads, MediaStorageNotConfiguredError, settleAfterCreate, uploadImage } from "@/app/admin/uploads"
 
-import { createReference, linkUploadToReferencePhoto, removeReferencePhoto, updateReference, type ReferenceSaveInput } from "../../actions"
+import {
+  createReference,
+  linkUploadToReferencePhoto,
+  removeReferencePhoto,
+  updateReference,
+  updateReferenceUnlessChanged,
+  type ReferenceSaveInput,
+} from "../../actions"
 import PhotoField from "./PhotoField"
 import ProjectsSelect, { type ProjectOption } from "./ProjectsSelect"
+import ReferenceApproval from "./ReferenceApproval"
 import {
   MAX_TEXT_LENGTH,
   referenceContentFields,
@@ -93,6 +101,9 @@ export default function ReferenceForm({ reference, projects, language: initialLa
   const showsProjects = useShowsSource("projects")
 
   const startLanguage = reference ? initialLanguage : DEFAULT_LANGUAGE
+  // The reference as the form loaded it, so saving fails rather than overwrite changes made since, e.g. by the person quoted
+  // through a share link. Kept from the first render: the page's props refresh when the share link changes, the form doesn't
+  const loadedUpdatedAt = useRef(reference?.updated_at)
   const valuesFor = useCallback((language: Language) => referenceFormValues(reference, language), [reference])
   const { form, contentLanguage, language, translating } = useTranslatableForm({
     schema: referenceSchema,
@@ -122,21 +133,37 @@ export default function ReferenceForm({ reference, projects, language: initialLa
         toast({ title: `${languageLabel(language)} translation of the reference from ${reference.name} saved` })
       } else if (reference) {
         await assertImageUploads([data.photo])
-        const savePromises: Promise<unknown>[] = [
-          updateReference(reference.id, {
-            ...saveInput(data),
-            // Sent only when changed here, so saving other edits doesn't undo a change made elsewhere since the form loaded
-            featured: data.featured !== (reference.featured ?? false) ? data.featured : undefined,
-            project_ids: sameIds(data.project_ids, linkedProjectIds(reference)) ? undefined : data.project_ids,
-          }),
-        ]
-        if (data.photo) {
-          savePromises.push(addPhotoToReference(reference.id, data.photo))
-        } else if (data.remove_photo && reference.photo_key) {
-          savePromises.push(removeReferencePhoto(reference.id))
+        const fields = {
+          ...saveInput(data),
+          // Sent only when changed here, so saving other edits doesn't undo a change made elsewhere since the form loaded,
+          // e.g. approving through a share link, which publishes it
+          published: data.published !== reference.published ? data.published : undefined,
+          featured: data.featured !== (reference.featured ?? false) ? data.featured : undefined,
+          project_ids: sameIds(data.project_ids, linkedProjectIds(reference)) ? undefined : data.project_ids,
         }
+        let saved: boolean | null | undefined
+        if (loadedUpdatedAt.current) {
+          const result = await updateReferenceUnlessChanged(reference.id, fields, loadedUpdatedAt.current)
+          if (result.status === "conflict") {
+            throw new Error(
+              `The reference from ${reference.name} changed since you opened it, e.g. through its share link, so nothing was saved. Reload the page to see the changes, then make your edits again.`
+            )
+          }
+          saved = result.status === "saved"
+          // So retrying after the photo fails doesn't take this save for a change made by someone else
+          if (result.status === "saved" && result.updatedAt) loadedUpdatedAt.current = result.updatedAt
+        } else {
+          saved = await updateReference(reference.id, fields)
+        }
+        // After the fields, as changing the photo changes the reference too, which would otherwise read as a change made
+        // since the form loaded
+        const photoSaved = data.photo
+          ? await addPhotoToReference(reference.id, data.photo)
+          : data.remove_photo && reference.photo_key
+            ? await removeReferencePhoto(reference.id)
+            : undefined
 
-        assertSaved(await Promise.all(savePromises), `The reference from ${reference.name} couldn't be updated. Check the fields and try again.`)
+        assertSaved([saved, photoSaved], `The reference from ${reference.name} couldn't be updated. Check the fields and try again.`)
         toast({ title: `Reference from ${data.name} updated` })
       } else {
         await assertImageUploads([data.photo])
@@ -175,7 +202,7 @@ export default function ReferenceForm({ reference, projects, language: initialLa
   return (
     <Form {...form}>
       {/* The form's own messages explain the problems, rather than the browser's for the URL field */}
-      <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
+      <form noValidate onSubmit={(event) => form.handleSubmit(onSubmit)(event)} className="space-y-8">
         {reference ? (
           <div className="space-y-3">
             <LanguageSwitcher control={contentLanguage} translations={reference.translations}>
@@ -282,6 +309,9 @@ export default function ReferenceForm({ reference, projects, language: initialLa
             </FormItem>
           )}
         />
+        {reference && (
+          <ReferenceApproval referenceId={reference.id} name={reference.name} published={reference.published} approval={reference.approval} />
+        )}
         <FormField
           control={form.control}
           name="published"
@@ -293,7 +323,10 @@ export default function ReferenceForm({ reference, projects, language: initialLa
                   <Switch checked={field.value} onCheckedChange={field.onChange} disabled={translating} />
                 </FormControl>
               </div>
-              <FormDescription>Let sites reading Lumi show this reference. Publish it once the person has agreed to be quoted.</FormDescription>
+              <FormDescription>
+                Let sites reading Lumi show this reference. Publish it once the person has agreed to be quoted; approving it through a share link
+                publishes it too.
+              </FormDescription>
               <FormMessage />
             </FormItem>
           )}

@@ -13,6 +13,7 @@ import { DataTableColumnHeader } from "@/app/admin/components/table/DataTableCol
 import { withLanguageParam } from "@/app/admin/components/translations/languages"
 import { translationColumns } from "@/app/admin/components/translations/translationColumns"
 
+import { approvalStatusLabels, approvalStatusOrder, formatApprovalDate } from "../../approval"
 import { DataTableRowActions } from "./DataTableRowActions"
 
 // The linked projects column, named by the installation's label
@@ -49,9 +50,23 @@ export const columns: ColumnDef<DataTableFeatures, Reference>[] = [
     cell: ({ row }) => <span className="block max-w-[300px] truncate">{row.original.company}</span>,
   },
   {
-    accessorKey: "published",
-    header: ({ column }) => <DataTableColumnHeader column={column} title="Published" />,
-    cell: ({ row }) => <span className="font-medium">{row.original.published ? "Published" : "Private"}</span>,
+    id: "status",
+    accessorFn: (reference) => approvalStatusOrder[reference.approval.status],
+    header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+    cell: ({ row }) => {
+      const { status, approved_at, edited_after_approval } = row.original.approval
+      return (
+        <span className="block whitespace-nowrap">
+          <span className="font-medium">{approvalStatusLabels[status]}</span>
+          {approved_at && (
+            <span className="text-muted-foreground block text-xs">
+              Approved {formatApprovalDate(approved_at)}
+              {edited_after_approval && ", edited since"}
+            </span>
+          )}
+        </span>
+      )
+    },
   },
   {
     accessorKey: "featured",

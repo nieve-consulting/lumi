@@ -747,6 +747,8 @@ export type Mutation = {
   /** Creates the experiences in English */
   addExperiencesToTeamMember?: Maybe<Array<Maybe<Scalars['ID']['output']>>>;
   addTeamMembersToProject?: Maybe<Scalars['Boolean']['output']>;
+  /** Saves the person's edits and approves: publishes the reference and records when. Not on an approved or revoked link */
+  approveSharedReference: SharedReference;
   /** Checks the current password, sets the new one and clears mustChangePassword. Fails with INVALID_CREDENTIALS, BAD_USER_INPUT (policy, or same as current; extensions.problems for newPassword), RATE_LIMITED (failures count like sign-ins) or NOT_FOUND (account removed) */
   changeAdminPassword: AdminAccount;
   /** Deletes the website's pages and their search content. Fails while the website is being crawled */
@@ -765,6 +767,10 @@ export type Mutation = {
   createProject?: Maybe<Scalars['ID']['output']>;
   /** Creates the reference in English */
   createReference?: Maybe<Scalars['ID']['output']>;
+  /** Creates a share link for the reference, revoking its earlier links, and returns its token */
+  createReferenceShareLink: ReferenceShareLink;
+  /** An upload URL for the person's photo, with createUpload's content types and limits */
+  createSharedReferenceUpload: CreateUploadResponse;
   /** Creates the team member in English */
   createTeamMember?: Maybe<Scalars['ID']['output']>;
   createThread: Scalars['ID']['output'];
@@ -787,6 +793,8 @@ export type Mutation = {
   linkUploadToProjectImage?: Maybe<Scalars['Boolean']['output']>;
   /** Sets the reference's photo to an upload, deleting the photo it replaces */
   linkUploadToReferencePhoto?: Maybe<Scalars['Boolean']['output']>;
+  /** Sets the photo to an upload created through createSharedReferenceUpload, deleting the photo it replaces. Only an unused upload created in the last day */
+  linkUploadToSharedReferencePhoto: Scalars['Boolean']['output'];
   linkUploadToTeamMemberPhoto?: Maybe<Scalars['Boolean']['output']>;
   /** Records the usage of one of the admin's model calls, costed at the model's prices (without a cost when the model has no price), for the dashboard. False when it could not be saved, which is logged rather than thrown */
   recordAdminUsage: Scalars['Boolean']['output'];
@@ -794,12 +802,18 @@ export type Mutation = {
   removeProjectCapabilities?: Maybe<Scalars['Boolean']['output']>;
   /** Removes the reference's photo and deletes the uploaded file */
   removeReferencePhoto?: Maybe<Scalars['Boolean']['output']>;
+  /** Removes the photo and deletes the file */
+  removeSharedReferencePhoto: Scalars['Boolean']['output'];
   removeTeamMemberCapabilities?: Maybe<Scalars['Boolean']['output']>;
   removeTeamMembersFromProject?: Maybe<Scalars['Boolean']['output']>;
   /** Sends the enquiry again through each current channel that hasn't delivered it (every current channel when none has), and returns it with the new delivery states. Admins only */
   retryEnquiryDelivery: Enquiry;
   /** Revokes the key: it is refused from then on (on AWS, within the authorizer's cache time). Fails with NOT_FOUND when it doesn't exist or was already revoked. Only with the installation's internal API key */
   revokeApiKey: Scalars['Boolean']['output'];
+  /** Revokes the reference's share link so it stops working. True when there was one */
+  revokeReferenceShareLink: Scalars['Boolean']['output'];
+  /** Saves the person's edits through a share link in English, without approving. Not on an approved or revoked link. An unknown or revoked token fails with SHARE_LINK_INVALID, an approved link with SHARE_LINK_APPROVED, as do the other share link mutations */
+  saveSharedReference: SharedReference;
   /** Saves AI translations into the language as drafts for the team to review: reads skip a draft and return English until the team saves the translation. Each item is saved only when it has no translation in the language yet, so one saved meanwhile is never replaced, or with replaceOutdated, also when its translation is outdated */
   saveTranslationDrafts: TranslationDraftsResult;
   /** Sets the installation up from the onboarding wizard: saves the business settings when none exist yet, and with firstAdmin creates that admin account in the same transaction. Fails with ALREADY_SET_UP once set up, ADMIN_EXISTS (nothing saved) when firstAdmin is given but an admin account exists, or BAD_USER_INPUT listing the problems with the settings and firstAdmin */
@@ -822,7 +836,7 @@ export type Mutation = {
   updateProject?: Maybe<Scalars['Boolean']['output']>;
   /** Saves the contributions' descriptions in the language, English by default. English also saves their dates; other languages leave English and the dates as they are */
   updateProjectTeamMember?: Maybe<Scalars['Boolean']['output']>;
-  /** Saves the reference's content in the language, English by default. English also saves its shared fields and project links; other languages leave English, the shared fields and the links as they are */
+  /** Saves the reference's content in the language, English by default. English also saves its shared fields and project links; other languages leave English, the shared fields and the links as they are. With expectedUpdatedAt, the reference's updated_at as last read, the save fails with CONFLICT if the reference changed since, e.g. through a share link */
   updateReference?: Maybe<Scalars['Boolean']['output']>;
   /** Replaces every resume setting. Fails with BAD_USER_INPUT listing the problems. Admins only */
   updateResumeSettings: ResumeSettings;
@@ -871,6 +885,12 @@ export type MutationAddTeamMembersToProjectArgs = {
 };
 
 
+export type MutationApproveSharedReferenceArgs = {
+  input: SharedReferenceInput;
+  token: Scalars['String']['input'];
+};
+
+
 export type MutationChangeAdminPasswordArgs = {
   currentPassword: Scalars['String']['input'];
   id: Scalars['ID']['input'];
@@ -915,6 +935,17 @@ export type MutationCreateProjectArgs = {
 
 export type MutationCreateReferenceArgs = {
   input: ReferenceInput;
+};
+
+
+export type MutationCreateReferenceShareLinkArgs = {
+  referenceId: Scalars['ID']['input'];
+};
+
+
+export type MutationCreateSharedReferenceUploadArgs = {
+  contentType: Scalars['String']['input'];
+  token: Scalars['String']['input'];
 };
 
 
@@ -1002,6 +1033,12 @@ export type MutationLinkUploadToReferencePhotoArgs = {
 };
 
 
+export type MutationLinkUploadToSharedReferencePhotoArgs = {
+  key: Scalars['ID']['input'];
+  token: Scalars['String']['input'];
+};
+
+
 export type MutationLinkUploadToTeamMemberPhotoArgs = {
   key: Scalars['ID']['input'];
   teamMemberId: Scalars['ID']['input'];
@@ -1029,6 +1066,11 @@ export type MutationRemoveReferencePhotoArgs = {
 };
 
 
+export type MutationRemoveSharedReferencePhotoArgs = {
+  token: Scalars['String']['input'];
+};
+
+
 export type MutationRemoveTeamMemberCapabilitiesArgs = {
   ids: Array<InputMaybe<Scalars['ID']['input']>>;
   teamMemberId: Scalars['ID']['input'];
@@ -1048,6 +1090,17 @@ export type MutationRetryEnquiryDeliveryArgs = {
 
 export type MutationRevokeApiKeyArgs = {
   id: Scalars['ID']['input'];
+};
+
+
+export type MutationRevokeReferenceShareLinkArgs = {
+  referenceId: Scalars['ID']['input'];
+};
+
+
+export type MutationSaveSharedReferenceArgs = {
+  input: SharedReferenceInput;
+  token: Scalars['String']['input'];
 };
 
 
@@ -1122,6 +1175,7 @@ export type MutationUpdateProjectTeamMemberArgs = {
 
 
 export type MutationUpdateReferenceArgs = {
+  expectedUpdatedAt?: InputMaybe<Scalars['String']['input']>;
   id: Scalars['ID']['input'];
   input: ReferenceInput;
   language?: InputMaybe<Scalars['String']['input']>;
@@ -1473,6 +1527,8 @@ export type Query = {
   /** The resume settings, or their defaults until first saved */
   resumeSettings: ResumeSettings;
   searchWebsitePages?: Maybe<Array<Maybe<WebsitePageResult>>>;
+  /** The reference a share link opens; null for an unknown or revoked token, exposing nothing else */
+  sharedReference?: Maybe<SharedReference>;
   /** The team member with their content in the language, English by default, as teamMembers returns it. An unpublished team member is not found unless includeUnpublished */
   teamMember?: Maybe<TeamMember>;
   /** The team member with their content in the language, English by default, as teamMembers returns it. An unpublished team member is not found unless includeUnpublished */
@@ -1610,6 +1666,11 @@ export type QuerySearchWebsitePagesArgs = {
 };
 
 
+export type QuerySharedReferenceArgs = {
+  token: Scalars['String']['input'];
+};
+
+
 export type QueryTeamMemberArgs = {
   id: Scalars['ID']['input'];
   includeUnpublished?: InputMaybe<Scalars['Boolean']['input']>;
@@ -1643,6 +1704,8 @@ export type QueryWebsiteArgs = {
 /** A quote from a client or someone the business worked with, to show as social proof */
 export type Reference = {
   __typename?: 'Reference';
+  /** Where the reference stands in getting the person's approval through a share link. Team only */
+  approval: ReferenceApproval;
   /** The person's company, as free text. Shared by every language */
   company: Scalars['String']['output'];
   created_at: Scalars['String']['output'];
@@ -1680,6 +1743,29 @@ export type ReferenceProjectsArgs = {
   includeUnpublished?: InputMaybe<Scalars['Boolean']['input']>;
 };
 
+/** Where the reference stands in getting the person's approval. Team only */
+export type ReferenceApproval = {
+  __typename?: 'ReferenceApproval';
+  /** When the person approved the reference through a share link; null if they never did */
+  approved_at?: Maybe<Scalars['String']['output']>;
+  /** The team changed the person's name, position, company, quote, LinkedIn profile or photo since they approved */
+  edited_after_approval: Scalars['Boolean']['output'];
+  /** The current link was approved, so it only shows the reference read-only */
+  link_approved: Scalars['Boolean']['output'];
+  /** When the reference's current share link was created (active or approved, not revoked); null without one */
+  link_created_at?: Maybe<Scalars['String']['output']>;
+  /** The current share link's token, for the team to copy the link (/references/<token> on the web app) again until it is revoked; null without one */
+  link_token?: Maybe<Scalars['String']['output']>;
+  /** PUBLISHED when the reference is published, however it was; else AWAITING_APPROVAL when it has a share link neither revoked nor approved; else DRAFT */
+  status: ReferenceApprovalStatus;
+};
+
+export enum ReferenceApprovalStatus {
+  AwaitingApproval = 'AWAITING_APPROVAL',
+  Draft = 'DRAFT',
+  Published = 'PUBLISHED'
+}
+
 export type ReferenceInput = {
   company: Scalars['String']['input'];
   /** Picked to showcase. Omitted leaves it as it is; a new reference is not featured. Saved only in English, as it is shared by every language */
@@ -1693,6 +1779,13 @@ export type ReferenceInput = {
   /** Approved for external disclosure. Omitted leaves it as it is; a new reference is unpublished. Saved only in English, as it is shared by every language */
   published?: InputMaybe<Scalars['Boolean']['input']>;
   text: Scalars['String']['input'];
+};
+
+/** A share link the team sends the person quoted */
+export type ReferenceShareLink = {
+  __typename?: 'ReferenceShareLink';
+  created_at: Scalars['String']['output'];
+  token: Scalars['String']['output'];
 };
 
 /** A reference's content in one language, as saved. A null field is not translated in it and reads in English */
@@ -1737,6 +1830,35 @@ export type ResumeSettingsInput = {
   gradientColor?: InputMaybe<Scalars['String']['input']>;
   headerColor?: InputMaybe<Scalars['String']['input']>;
   logoUrl?: InputMaybe<Scalars['String']['input']>;
+};
+
+/** A reference as the person quoted sees it through a share link: English only, without team-only settings */
+export type SharedReference = {
+  __typename?: 'SharedReference';
+  /** The person approved it through this link, so it is read-only */
+  approved: Scalars['Boolean']['output'];
+  /** When the person approved it through this link; null if they didn't */
+  approved_at?: Maybe<Scalars['String']['output']>;
+  company: Scalars['String']['output'];
+  /** Approved through this link, and the team changed the name, position, company, quote, LinkedIn profile or photo since, so the fields shown are no longer the ones approved */
+  edited_since_approval: Scalars['Boolean']['output'];
+  linkedin_url?: Maybe<Scalars['String']['output']>;
+  name: Scalars['String']['output'];
+  /** Whether this installation has media storage, so the page can offer photo upload */
+  photo_upload_available: Scalars['Boolean']['output'];
+  /** Display URL of the photo, sized for display, or null without one */
+  photo_url?: Maybe<Scalars['String']['output']>;
+  position: Scalars['String']['output'];
+  text: Scalars['String']['output'];
+};
+
+export type SharedReferenceInput = {
+  company: Scalars['String']['input'];
+  /** An absolute http(s) URL; empty or null for none */
+  linkedin_url?: InputMaybe<Scalars['String']['input']>;
+  name: Scalars['String']['input'];
+  position: Scalars['String']['input'];
+  text: Scalars['String']['input'];
 };
 
 export type Slot = {
@@ -2177,10 +2299,15 @@ export type ResolversTypes = {
   PublishedCount: ResolverTypeWrapper<PublishedCount>;
   Query: ResolverTypeWrapper<Record<PropertyKey, never>>;
   Reference: ResolverTypeWrapper<ReferenceMapper>;
+  ReferenceApproval: ResolverTypeWrapper<ReferenceApproval>;
+  ReferenceApprovalStatus: ReferenceApprovalStatus;
   ReferenceInput: ReferenceInput;
+  ReferenceShareLink: ResolverTypeWrapper<ReferenceShareLink>;
   ReferenceTranslation: ResolverTypeWrapper<ReferenceTranslation>;
   ResumeSettings: ResolverTypeWrapper<ResumeSettings>;
   ResumeSettingsInput: ResumeSettingsInput;
+  SharedReference: ResolverTypeWrapper<SharedReference>;
+  SharedReferenceInput: SharedReferenceInput;
   Slot: ResolverTypeWrapper<Slot>;
   SourceLabel: ResolverTypeWrapper<SourceLabel>;
   SourceLabelInput: SourceLabelInput;
@@ -2293,10 +2420,14 @@ export type ResolversParentTypes = {
   PublishedCount: PublishedCount;
   Query: Record<PropertyKey, never>;
   Reference: ReferenceMapper;
+  ReferenceApproval: ReferenceApproval;
   ReferenceInput: ReferenceInput;
+  ReferenceShareLink: ReferenceShareLink;
   ReferenceTranslation: ReferenceTranslation;
   ResumeSettings: ResumeSettings;
   ResumeSettingsInput: ResumeSettingsInput;
+  SharedReference: SharedReference;
+  SharedReferenceInput: SharedReferenceInput;
   Slot: Slot;
   SourceLabel: SourceLabel;
   SourceLabelInput: SourceLabelInput;
@@ -2697,6 +2828,7 @@ export type MutationResolvers<ContextType = Context, ParentType extends Resolver
   addEvent?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationAddEventArgs, 'input' | 'threadId'>>;
   addExperiencesToTeamMember?: Resolver<Maybe<Array<Maybe<ResolversTypes['ID']>>>, ParentType, ContextType, RequireFields<MutationAddExperiencesToTeamMemberArgs, 'input' | 'teamMemberId'>>;
   addTeamMembersToProject?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationAddTeamMembersToProjectArgs, 'projectId' | 'teamMembers'>>;
+  approveSharedReference?: Resolver<ResolversTypes['SharedReference'], ParentType, ContextType, RequireFields<MutationApproveSharedReferenceArgs, 'input' | 'token'>>;
   changeAdminPassword?: Resolver<ResolversTypes['AdminAccount'], ParentType, ContextType, RequireFields<MutationChangeAdminPasswordArgs, 'currentPassword' | 'id' | 'newPassword'>>;
   clearProcessedWebsitePages?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationClearProcessedWebsitePagesArgs, 'id'>>;
   createAdminAccount?: Resolver<ResolversTypes['CreatedAdminAccount'], ParentType, ContextType, RequireFields<MutationCreateAdminAccountArgs, 'input'>>;
@@ -2706,6 +2838,8 @@ export type MutationResolvers<ContextType = Context, ParentType extends Resolver
   createJobOpening?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType, RequireFields<MutationCreateJobOpeningArgs, 'input'>>;
   createProject?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType, RequireFields<MutationCreateProjectArgs, 'input'>>;
   createReference?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType, RequireFields<MutationCreateReferenceArgs, 'input'>>;
+  createReferenceShareLink?: Resolver<ResolversTypes['ReferenceShareLink'], ParentType, ContextType, RequireFields<MutationCreateReferenceShareLinkArgs, 'referenceId'>>;
+  createSharedReferenceUpload?: Resolver<ResolversTypes['CreateUploadResponse'], ParentType, ContextType, RequireFields<MutationCreateSharedReferenceUploadArgs, 'contentType' | 'token'>>;
   createTeamMember?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType, RequireFields<MutationCreateTeamMemberArgs, 'input'>>;
   createThread?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
   createUpload?: Resolver<ResolversTypes['CreateUploadResponse'], ParentType, ContextType, RequireFields<MutationCreateUploadArgs, 'contentType'>>;
@@ -2723,15 +2857,19 @@ export type MutationResolvers<ContextType = Context, ParentType extends Resolver
   linkUploadToExperienceLogo?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationLinkUploadToExperienceLogoArgs, 'experienceId' | 'key'>>;
   linkUploadToProjectImage?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationLinkUploadToProjectImageArgs, 'key' | 'projectId'>>;
   linkUploadToReferencePhoto?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationLinkUploadToReferencePhotoArgs, 'key' | 'referenceId'>>;
+  linkUploadToSharedReferencePhoto?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType, RequireFields<MutationLinkUploadToSharedReferencePhotoArgs, 'key' | 'token'>>;
   linkUploadToTeamMemberPhoto?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationLinkUploadToTeamMemberPhotoArgs, 'key' | 'teamMemberId'>>;
   recordAdminUsage?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType, RequireFields<MutationRecordAdminUsageArgs, 'input'>>;
   removeExperiences?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationRemoveExperiencesArgs, 'ids'>>;
   removeProjectCapabilities?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationRemoveProjectCapabilitiesArgs, 'ids' | 'projectId'>>;
   removeReferencePhoto?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationRemoveReferencePhotoArgs, 'referenceId'>>;
+  removeSharedReferencePhoto?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType, RequireFields<MutationRemoveSharedReferencePhotoArgs, 'token'>>;
   removeTeamMemberCapabilities?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationRemoveTeamMemberCapabilitiesArgs, 'ids' | 'teamMemberId'>>;
   removeTeamMembersFromProject?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType, RequireFields<MutationRemoveTeamMembersFromProjectArgs, 'projectId' | 'teamMemberIds'>>;
   retryEnquiryDelivery?: Resolver<ResolversTypes['Enquiry'], ParentType, ContextType, RequireFields<MutationRetryEnquiryDeliveryArgs, 'id'>>;
   revokeApiKey?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType, RequireFields<MutationRevokeApiKeyArgs, 'id'>>;
+  revokeReferenceShareLink?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType, RequireFields<MutationRevokeReferenceShareLinkArgs, 'referenceId'>>;
+  saveSharedReference?: Resolver<ResolversTypes['SharedReference'], ParentType, ContextType, RequireFields<MutationSaveSharedReferenceArgs, 'input' | 'token'>>;
   saveTranslationDrafts?: Resolver<ResolversTypes['TranslationDraftsResult'], ParentType, ContextType, RequireFields<MutationSaveTranslationDraftsArgs, 'drafts' | 'language'>>;
   setupBusiness?: Resolver<ResolversTypes['BusinessSettings'], ParentType, ContextType, RequireFields<MutationSetupBusinessArgs, 'input'>>;
   updateBusinessSettings?: Resolver<ResolversTypes['BusinessSettings'], ParentType, ContextType, RequireFields<MutationUpdateBusinessSettingsArgs, 'input'>>;
@@ -2922,6 +3060,7 @@ export type QueryResolvers<ContextType = Context, ParentType extends ResolversPa
   references?: Resolver<Maybe<Array<Maybe<ResolversTypes['Reference']>>>, ParentType, ContextType, RequireFields<QueryReferencesArgs, 'includeUnpublished'>>;
   resumeSettings?: Resolver<ResolversTypes['ResumeSettings'], ParentType, ContextType>;
   searchWebsitePages?: Resolver<Maybe<Array<Maybe<ResolversTypes['WebsitePageResult']>>>, ParentType, ContextType, RequireFields<QuerySearchWebsitePagesArgs, 'query'>>;
+  sharedReference?: Resolver<Maybe<ResolversTypes['SharedReference']>, ParentType, ContextType, RequireFields<QuerySharedReferenceArgs, 'token'>>;
   teamMember?: Resolver<Maybe<ResolversTypes['TeamMember']>, ParentType, ContextType, RequireFields<QueryTeamMemberArgs, 'id' | 'includeUnpublished'>>;
   teamMemberBySlug?: Resolver<Maybe<ResolversTypes['TeamMember']>, ParentType, ContextType, RequireFields<QueryTeamMemberBySlugArgs, 'includeUnpublished' | 'url_slug'>>;
   teamMembers?: Resolver<Maybe<Array<Maybe<ResolversTypes['TeamMember']>>>, ParentType, ContextType, RequireFields<QueryTeamMembersArgs, 'includeUnpublished'>>;
@@ -2932,6 +3071,7 @@ export type QueryResolvers<ContextType = Context, ParentType extends ResolversPa
 };
 
 export type ReferenceResolvers<ContextType = Context, ParentType extends ResolversParentTypes['Reference'] = ResolversParentTypes['Reference']> = {
+  approval?: Resolver<ResolversTypes['ReferenceApproval'], ParentType, ContextType>;
   company?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   created_at?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   fallback_fields?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
@@ -2948,6 +3088,20 @@ export type ReferenceResolvers<ContextType = Context, ParentType extends Resolve
   text?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   translations?: Resolver<Array<ResolversTypes['ReferenceTranslation']>, ParentType, ContextType>;
   updated_at?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+};
+
+export type ReferenceApprovalResolvers<ContextType = Context, ParentType extends ResolversParentTypes['ReferenceApproval'] = ResolversParentTypes['ReferenceApproval']> = {
+  approved_at?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  edited_after_approval?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  link_approved?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  link_created_at?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  link_token?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  status?: Resolver<ResolversTypes['ReferenceApprovalStatus'], ParentType, ContextType>;
+};
+
+export type ReferenceShareLinkResolvers<ContextType = Context, ParentType extends ResolversParentTypes['ReferenceShareLink'] = ResolversParentTypes['ReferenceShareLink']> = {
+  created_at?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  token?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
 };
 
 export type ReferenceTranslationResolvers<ContextType = Context, ParentType extends ResolversParentTypes['ReferenceTranslation'] = ResolversParentTypes['ReferenceTranslation']> = {
@@ -2967,6 +3121,19 @@ export type ResumeSettingsResolvers<ContextType = Context, ParentType extends Re
   headerColor?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   logoUrl?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   updatedAt?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+};
+
+export type SharedReferenceResolvers<ContextType = Context, ParentType extends ResolversParentTypes['SharedReference'] = ResolversParentTypes['SharedReference']> = {
+  approved?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  approved_at?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  company?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  edited_since_approval?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  linkedin_url?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  photo_upload_available?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  photo_url?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  position?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  text?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
 };
 
 export type SlotResolvers<ContextType = Context, ParentType extends ResolversParentTypes['Slot'] = ResolversParentTypes['Slot']> = {
@@ -3150,8 +3317,11 @@ export type Resolvers<ContextType = Context> = {
   PublishedCount?: PublishedCountResolvers<ContextType>;
   Query?: QueryResolvers<ContextType>;
   Reference?: ReferenceResolvers<ContextType>;
+  ReferenceApproval?: ReferenceApprovalResolvers<ContextType>;
+  ReferenceShareLink?: ReferenceShareLinkResolvers<ContextType>;
   ReferenceTranslation?: ReferenceTranslationResolvers<ContextType>;
   ResumeSettings?: ResumeSettingsResolvers<ContextType>;
+  SharedReference?: SharedReferenceResolvers<ContextType>;
   Slot?: SlotResolvers<ContextType>;
   SourceLabel?: SourceLabelResolvers<ContextType>;
   SourceLabels?: SourceLabelsResolvers<ContextType>;

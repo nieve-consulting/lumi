@@ -15,6 +15,8 @@ interface IParams {
 
 // Largest width or height a resize may ask for, so a request can't make the server render a huge image
 const MAX_DIMENSION = 2000
+// Largest file a resize reads into memory. A larger one, or one of unknown size, is served as stored, streamed
+const MAX_RESIZE_BYTES = 25 * 1024 * 1024
 
 // A w or h parameter as a whole number of pixels from 1 to MAX_DIMENSION, or undefined when missing or invalid
 function dimension(value: string | null) {
@@ -74,8 +76,10 @@ export async function GET(req: NextRequest, { params }: IParams) {
   const searchParams = req.nextUrl.searchParams
   const width = dimension(searchParams.get("w"))
   const height = dimension(searchParams.get("h"))
+  const contentLength = response.headers.get("Content-Length")
+  const resizable = contentLength !== null && /^\d+$/.test(contentLength) && Number(contentLength) <= MAX_RESIZE_BYTES
 
-  if (width || height) {
+  if ((width || height) && resizable) {
     const imageBuffer = Buffer.from(await response.arrayBuffer())
     const processedBuffer = await sharp(imageBuffer).resize({ width, height, fit: "cover" }).webp().toBuffer()
 
@@ -90,7 +94,6 @@ export async function GET(req: NextRequest, { params }: IParams) {
     })
   }
 
-  const contentLength = response.headers.get("Content-Length")
   return new Response(response.body, {
     headers: {
       ...HEADERS,

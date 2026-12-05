@@ -18,14 +18,16 @@ const requiredName = (label: string) =>
     .min(1, { message: `${label} is required` })
     .max(MAX_NAME_LENGTH, { message: `Use at most ${MAX_NAME_LENGTH} characters` })
 
-export const referenceSchema = z.object({
+// The fields about the person quoted and their quote, which the admin form and the share link page (/references/[token])
+// both edit with the same rules. textLabel names the quote in the messages
+export const referencePersonFields = (textLabel = "Text") => ({
   name: requiredName("Name"),
   position: requiredName("Position"),
   company: requiredName("Company"),
   text: z
     .string()
     .trim()
-    .min(1, { message: "Text is required" })
+    .min(1, { message: `${textLabel} is required` })
     .max(MAX_TEXT_LENGTH, { message: `Use at most ${MAX_TEXT_LENGTH.toLocaleString("en")} characters` }),
   linkedin_url: z
     .string()
@@ -34,6 +36,10 @@ export const referenceSchema = z.object({
     .refine((value) => value === "" || httpUrl.safeParse(value).success, {
       message: "Enter a full web address, e.g. https://www.linkedin.com/in/name",
     }),
+})
+
+export const referenceSchema = z.object({
+  ...referencePersonFields(),
   // A newly picked photo, uploaded when saving
   photo: z.instanceof(File).optional(),
   // The saved photo is to be removed when saving

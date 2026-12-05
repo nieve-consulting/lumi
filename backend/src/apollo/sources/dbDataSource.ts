@@ -16,7 +16,7 @@ import type {
 } from "@/generated/graphql"
 import { deleteConversationBatch } from "@/services/conversationDeletion"
 import type { Tx } from "@/services/db"
-import { invalidInput, mapDbError, notFound, pgError, ServiceError } from "@/services/errors"
+import { conflict, invalidInput, mapDbError, notFound, pgError, ServiceError } from "@/services/errors"
 import { assertJobOpeningSlugFree } from "@/services/jobOpenings"
 import { projectMissingTranslation } from "@/services/projects"
 import { contributionEndDate, type RecordContent } from "@/services/records"
@@ -930,10 +930,17 @@ export default class DbDataSource {
   }
 
   // False when the save fails, except unknown project ids, which throw their ServiceError invalid_input, and nothing is saved.
-  // Only English saves the shared fields and the project links
-  async updateReference(id: string, input: ReferenceInput, language: Language = DEFAULT_LANGUAGE) {
+  // Only English saves the shared fields and the project links. With expectedUpdatedAt (updated_at as the caller read it), a
+  // reference changed since, e.g. by the person quoted through a share link, throws a ServiceError conflict and nothing is saved
+  async updateReference(id: string, input: ReferenceInput, language: Language = DEFAULT_LANGUAGE, expectedUpdatedAt?: string) {
     try {
       await this.dbConnection.transaction(async (tx) => {
+        if (expectedUpdatedAt) {
+          const [current] = await tx.select({ updated_at: references.updated_at }).from(references).where(eq(references.id, id)).for("update")
+          if (current && current.updated_at.toISOString() !== expectedUpdatedAt) {
+            throw conflict("The reference changed since you opened it, so nothing was saved. Reload the page to see the changes.")
+          }
+        }
         await saveInLanguage(tx, "reference", { reference_id: id }, language, referenceValues(input), (set) =>
           tx.update(references).set(set).where(eq(references.id, id))
         )
@@ -942,7 +949,7 @@ export default class DbDataSource {
 
       return true
     } catch (e) {
-      if (e instanceof ServiceError && e.code === "invalid_input") throw e
+      if (e instanceof ServiceError && (e.code === "invalid_input" || e.code === "conflict")) throw e
       console.error(e)
       return false
     }
