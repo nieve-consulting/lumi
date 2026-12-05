@@ -244,7 +244,14 @@ export default function ProjectForm({ project, language: initialLanguage = DEFAU
       } else if (project) {
         await assertImageUploads([data.project_image])
         const updatePromises: Promise<unknown>[] = [
-          updateProject(project.id, { ...data, teamMembers: undefined, capabilities: undefined, project_image: undefined }),
+          updateProject(project.id, {
+            ...data,
+            teamMembers: undefined,
+            capabilities: undefined,
+            project_image: undefined,
+            // Sent only when changed here, so saving other edits doesn't undo a change made elsewhere since the form loaded
+            featured: data.featured !== (project.featured ?? false) ? data.featured : undefined,
+          }),
         ]
 
         const newTeamMembers: ProjectTeamMemberSchema[] = []

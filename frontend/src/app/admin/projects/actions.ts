@@ -19,8 +19,11 @@ import type { TranslationInput } from "@/app/admin/components/translations/langu
 
 import { type ProjectFormSchema, type projectOptionalContentFields, type ProjectTeamMemberSchema } from "./components/form/schema"
 
-// A project as a save in a language sends it: content left untranslated outside English is null
-type ProjectSaveInput = TranslationInput<ProjectFormSchema, (typeof projectOptionalContentFields)[number]>
+// A project as a save in a language sends it: content left untranslated outside English is null, and featured is left out
+// to keep the saved value
+type ProjectSaveInput = Omit<TranslationInput<ProjectFormSchema, (typeof projectOptionalContentFields)[number]>, "featured"> & {
+  featured?: boolean
+}
 type ProjectTeamMemberSaveInput = TranslationInput<ProjectTeamMemberSchema, "description">
 
 export async function createProject(project: ProjectFormSchema) {
