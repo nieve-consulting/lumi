@@ -2,7 +2,7 @@
 
 import { useRef, useState, useSyncExternalStore, type Ref } from "react"
 import { ReferenceApprovalStatus, type ReferenceApproval as Approval } from "@/generated/graphql"
-import { Check, Copy, Link2, Link2Off, TriangleAlert } from "lucide-react"
+import { Check, Copy, ExternalLink, Link2, Link2Off, TriangleAlert } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -39,6 +39,7 @@ export default function ReferenceApproval({ referenceId, name, published: savedP
   // Set as soon as an action starts, so a second click before the buttons disable starts nothing
   const acting = useRef(false)
   const linkField = useRef<HTMLInputElement>(null)
+  const origin = useOrigin()
   const { status, approved_at, edited_after_approval, link_created_at, link_approved, link_token } = approval
   const hasLink = Boolean(link_created_at)
 
@@ -120,12 +121,11 @@ export default function ReferenceApproval({ referenceId, name, published: savedP
         </h2>
         <Badge variant={status === ReferenceApprovalStatus.Published ? "default" : "secondary"}>{approvalStatusLabels[status]}</Badge>
       </div>
-      <p className="text-muted-foreground text-sm">
-        Send {name} a link to review, edit and approve their reference. Approving publishes it. Lumi doesn&apos;t send the link for you.
-      </p>
-      {approved_at && (
+      <p className="text-muted-foreground text-sm">Send {name} a link to review and approve their reference. Approving publishes it.</p>
+      {(approved_at || link_approved) && (
         <p className="text-sm">
-          Approved by {name} on {formatApprovalDate(approved_at)}.
+          {approved_at && `Approved on ${formatApprovalDate(approved_at)}. `}
+          {link_approved && "The link now only shows the reference: create a new one to allow changes."}
         </p>
       )}
       {edited_after_approval && (
@@ -134,19 +134,10 @@ export default function ReferenceApproval({ referenceId, name, published: savedP
           <span>Edited since {name} approved it. Create a new link if they should approve the changes.</span>
         </p>
       )}
-      <p className="text-sm">
-        {!link_created_at
-          ? `No share link. Create one to send ${name}.`
-          : link_approved
-            ? `The link from ${formatApprovalDate(link_created_at)} was used to approve, so it now only shows the reference. Create a new link to let ${name} change it again.`
-            : `Share link created on ${formatApprovalDate(link_created_at)}. ${name} can edit and approve the reference through it until they approve or you revoke it.`}
-      </p>
-      {link_token && <ShareLinkField ref={linkField} token={link_token} />}
+      {link_token && <ShareLinkField ref={linkField} token={link_token} name={name} />}
       {/* Saving through the link doesn't unpublish, so a published reference shows the person's changes before they approve */}
-      {published && !link_approved && (
-        <p className="text-muted-foreground text-sm">
-          It&apos;s already published, so changes {name} saves through a link show publicly straight away, before they approve.
-        </p>
+      {published && link_token && !link_approved && (
+        <p className="text-muted-foreground text-sm">Already published: changes saved through the link go live straight away.</p>
       )}
       <div className="flex flex-wrap gap-2">
         <LoadingButton
@@ -161,6 +152,16 @@ export default function ReferenceApproval({ referenceId, name, published: savedP
           <Link2 aria-hidden className="mr-1 size-4" />
           {hasLink ? "Create new link" : "Create share link"}
         </LoadingButton>
+        {/* The page the person sees, which has no admin mode */}
+        {link_token && origin && (
+          <Button asChild variant="outline" size="sm">
+            <a href={shareLinkUrl(origin, link_token)} target="_blank" rel="noopener noreferrer">
+              <ExternalLink aria-hidden className="mr-1 size-4" />
+              Preview approval page
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
+          </Button>
+        )}
         {hasLink && (
           <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => setDialog({ kind: "revoke" })}>
             <Link2Off aria-hidden className="mr-1 size-4" />
@@ -229,10 +230,12 @@ const useOrigin = () =>
     () => ""
   )
 
+const shareLinkUrl = (origin: string, token: string) => `${origin}/references/${token}`
+
 // The current share link, with a button to copy it
-function ShareLinkField({ token, ref }: { token: string; ref: Ref<HTMLInputElement> }) {
+function ShareLinkField({ token, name, ref }: { token: string; name: string; ref: Ref<HTMLInputElement> }) {
   const origin = useOrigin()
-  const url = `${origin}/references/${token}`
+  const url = shareLinkUrl(origin, token)
   const [copied, setCopied] = useState<{ token: string; ok: boolean }>()
   // A new link resets the copy status
   const copyStatus = copied?.token === token ? copied.ok : undefined
@@ -270,7 +273,7 @@ function ShareLinkField({ token, ref }: { token: string; ref: Ref<HTMLInputEleme
         </Button>
       </div>
       <p id="reference-share-link-hint" className="text-muted-foreground text-sm">
-        Anyone with the link can open the reference without signing in, so only send it to the person quoted.
+        Only send it to {name}: anyone with it can open the reference without signing in.
       </p>
       <p role="status" className="text-sm text-slate-600">
         {copyStatus === true ? "Copied to the clipboard." : copyStatus === false ? "Couldn't copy it: select the link and copy it yourself." : ""}
