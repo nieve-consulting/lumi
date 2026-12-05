@@ -88,7 +88,7 @@ The `*/lambda/` entry points run the same code on AWS Lambda: `ai/agents` (respo
 - **MCP**: `MCP_BASE_URL` set to the public origin, and secrets through `MCP_SECRET_PARAMETERS` ([src/mcp/README.md](src/mcp/README.md#hosting)).
 - **Crawls**: `WEBSITE_CRAWLER_FUNCTION_NAME` on the GraphQL function, naming the crawler function it invokes asynchronously.
 - **Checkpoint cleanup**: a weekly schedule that sends `{ "dryRun": false }` ([MAINTENANCE.md](MAINTENANCE.md)).
-- **Deleted uploads cleanup**: a weekly schedule, with `S3_UPLOADS_BUCKET_NAME` and `s3:DeleteObject` on that bucket, as for the GraphQL function ([MAINTENANCE.md](MAINTENANCE.md#deleted-uploads-cleanup)). The MCP function needs no storage access.
+- **Deleted uploads cleanup**: a weekly schedule and a timeout of a few minutes (15 covers a full run of 5000 uploads; with a minute or less it deletes little), with `S3_UPLOADS_BUCKET_NAME` and `s3:DeleteObject` on that bucket, as for the GraphQL function ([MAINTENANCE.md](MAINTENANCE.md#deleted-uploads-cleanup)). The MCP function needs no storage access.
 
 ## Checks and builds
 

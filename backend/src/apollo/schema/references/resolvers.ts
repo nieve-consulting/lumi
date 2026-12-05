@@ -83,9 +83,10 @@ async function linkUploadToReferencePhoto(referenceId: string, key: string, cont
   const reference = await findReference(referenceId, context)
   if (!reference) throw notFound()
 
-  // The old photo goes only once the record no longer uses it
-  if (!(await context.dataSources.db.linkUploadToReferencePhoto(key, referenceId))) return false
-  if (reference.photo_key && reference.photo_key !== key) await deleteUploadedFile(context, reference.photo_key)
+  // The photo it replaced, read as it was replaced, goes only once the record no longer uses it
+  const linked = await context.dataSources.db.linkUploadToReferencePhoto(key, referenceId)
+  if (!linked) return false
+  if (linked.replaced && linked.replaced !== key) await deleteUploadedFile(context, linked.replaced)
   return true
 }
 

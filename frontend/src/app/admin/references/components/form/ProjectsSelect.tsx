@@ -56,12 +56,15 @@ export default function ProjectsSelect({ id, value, onChange, onBlur, projects, 
   const trigger = useRef<HTMLButtonElement>(null)
   const chips = useRef<HTMLUListElement>(null)
   const byId = new Map(projects.map((project) => [project.id, project]))
-  // A linked project missing from the options, e.g. deleted meanwhile, isn't shown; saving drops it
-  const selected = value.flatMap((projectId) => byId.get(projectId) ?? [])
-  const full = value.length >= MAX_PROJECTS
+  // Only linked projects among the options count: one missing from them, e.g. deleted before the page loaded, isn't shown,
+  // and the first change drops it, so it neither fills the list nor fails the save. A project deleted after the page loaded is
+  // still an option, and a save that changes the links then fails, naming it
+  const selectedIds = value.filter((projectId) => byId.has(projectId))
+  const selected = selectedIds.map((projectId) => byId.get(projectId)!)
+  const full = selectedIds.length >= MAX_PROJECTS
 
   function toggle(projectId: string) {
-    onChange(value.includes(projectId) ? value.filter((v) => v !== projectId) : [...value, projectId])
+    onChange(selectedIds.includes(projectId) ? selectedIds.filter((v) => v !== projectId) : [...selectedIds, projectId])
   }
 
   function removeChip(index: number) {
@@ -105,7 +108,7 @@ export default function ProjectsSelect({ id, value, onChange, onBlur, projects, 
               <CommandEmpty>{projects.length ? `No ${plural} found.` : `No ${plural} yet.`}</CommandEmpty>
               <CommandGroup>
                 {projects.map((project) => {
-                  const checked = value.includes(project.id)
+                  const checked = selectedIds.includes(project.id)
                   return (
                     <CommandItem
                       key={project.id}

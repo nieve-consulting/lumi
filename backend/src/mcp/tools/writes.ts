@@ -273,7 +273,7 @@ export function writeTools({ businessName, knowledge: on, terms, resumes }: Tool
     defineTool({
       name: "delete_reference",
       title: "Delete a reference",
-      description: `Delete a reference for good, with its translations${on.projects ? ` and its links to ${p.plural}` : ""}: it disappears from every website reading Lumi and can't be restored. To only hide it, use unpublish_record. Only call it when the user explicitly asks, after showing them the reference from an admin_ read; pass that read's version as expected_version. Its photo stops being shown at once and is deleted from storage by the next weekly cleanup. ${WRITE_NOTE}`,
+      description: `Delete a reference for good, with its translations${on.projects ? ` and its links to ${p.plural}` : ""}: it disappears from every website reading Lumi and can't be restored. To only hide it, use unpublish_record. Only call it when the user explicitly asks, after showing them the reference from an admin_ read; pass that read's version as expected_version. Lumi stops serving its photo at once, though copies already served can stay cached for up to a day, and the next weekly cleanup deletes it from storage. ${WRITE_NOTE}`,
       access: "write",
       input: deleteReferenceInput,
       output: mutationOutput("reference", deletedReferenceSchema),

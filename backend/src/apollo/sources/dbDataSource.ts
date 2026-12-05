@@ -80,7 +80,7 @@ import {
 } from "@db/schema"
 import type { JobWorkMode } from "@lumi/shared-contracts/knowledge"
 import { DEFAULT_LANGUAGE, type Language } from "@lumi/shared-contracts/language"
-import { and, AnyColumn, asc, count, desc, eq, getTableColumns, inArray, SQL, sql, sum } from "drizzle-orm"
+import { and, AnyColumn, asc, count, desc, eq, getTableColumns, inArray, isNull, SQL, sql, sum } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 
 type ProjectLocationEnum = (typeof projectLocationEnum.enumValues)[number]
@@ -956,17 +956,28 @@ export default class DbDataSource {
     return deleted
   }
 
-  async linkUploadToReferencePhoto(key: string, referenceId: string) {
+  // Sets the reference's photo to the upload and returns the key it replaces (null without a photo), read under the reference's
+  // lock so a concurrent link or delete can't make it stale. Undefined, changing nothing, when the reference no longer exists,
+  // the upload doesn't exist or is marked deleted (src/services/uploads.ts), or the save fails
+  async linkUploadToReferencePhoto(key: string, referenceId: string): Promise<{ replaced: string | null } | undefined> {
     try {
-      await this.dbConnection.transaction(async (tx) => {
-        await tx.update(references).set({ photo_key: key }).where(eq(references.id, referenceId))
-        await tx.update(uploads).set({ state: "UPLOADED" }).where(eq(uploads.key, key))
-      })
+      return await this.dbConnection.transaction(async (tx) => {
+        const [reference] = await tx.select({ photo_key: references.photo_key }).from(references).where(eq(references.id, referenceId)).for("update")
+        if (!reference) return undefined
 
-      return true
+        const [upload] = await tx
+          .update(uploads)
+          .set({ state: "UPLOADED" })
+          .where(and(eq(uploads.key, key), isNull(uploads.deleted_at)))
+          .returning({ key: uploads.key })
+        if (!upload) return undefined
+
+        await tx.update(references).set({ photo_key: key }).where(eq(references.id, referenceId))
+        return { replaced: reference.photo_key }
+      })
     } catch (e) {
       console.error(e)
-      return false
+      return undefined
     }
   }
 
