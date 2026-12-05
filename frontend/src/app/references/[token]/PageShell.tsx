@@ -22,18 +22,26 @@ export default function PageShell({ business, children }: IProps) {
         </div>
       </header>
       <main className="mx-auto w-full max-w-5xl flex-1 px-5 py-8">{children}</main>
-      {businessName && (
-        <footer className="py-4 text-center text-xs text-slate-500">
-          &copy; {new Date().getFullYear()}{" "}
-          {websiteUrl ? (
-            <a className="underline" href={websiteUrl}>
-              {businessName}
-            </a>
-          ) : (
-            businessName
-          )}
-        </footer>
-      )}
+      <footer className="flex flex-wrap justify-center gap-x-3 gap-y-1 py-4 text-center text-xs text-slate-500">
+        {businessName && (
+          <span>
+            &copy; {new Date().getFullYear()}{" "}
+            {websiteUrl ? (
+              <a className="underline" href={websiteUrl}>
+                {businessName}
+              </a>
+            ) : (
+              businessName
+            )}
+          </span>
+        )}
+        <span>
+          Powered by{" "}
+          <a className="underline" href="https://lumi.nieve.ai" target="_blank" rel="noopener">
+            Lumi
+          </a>
+        </span>
+      </footer>
     </div>
   )
 }
