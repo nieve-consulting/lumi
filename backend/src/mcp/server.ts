@@ -137,7 +137,12 @@ async function runTool(db: DbType, tool: LumiTool, input: unknown, authInfo: Aut
 }
 
 function createServer(db: DbType, authInfo: AuthInfo | undefined, { instructions, tools, toolList }: Definitions) {
-  const server = new McpServer({ name: "lumi", title: "Lumi", version: CONTRACT_VERSION, icons: SERVER_ICONS }, { instructions })
+  // Stateless, so the server never sends notifications: advertising tools.listChanged (registerTool's default) would keep a
+  // subscriptions/listen stream open for ones that never come, and the runtimes that buffer the response waiting on it
+  const server = new McpServer(
+    { name: "lumi", title: "Lumi", version: CONTRACT_VERSION, icons: SERVER_ICONS },
+    { instructions, capabilities: { tools: { listChanged: false } } }
+  )
 
   tools.forEach((tool, index) => {
     server.registerTool(
@@ -161,7 +166,9 @@ function createServer(db: DbType, authInfo: AuthInfo | undefined, { instructions
   return server
 }
 
-// Serves one MCP request (Streamable HTTP, stateless). Tools emit no progress notifications, so each answer is a single message
+// Serves one MCP request (Streamable HTTP, stateless). Tools emit no progress notifications, so each answer is a single message:
+// a JSON body for the modern protocol. The legacy protocol's stateless transport answers over an SSE stream that ends with
+// the result
 export async function serveMcp(db: DbType, request: Request, authInfo: AuthInfo | undefined) {
   const definitions = await definitionsFor(db)
   const handler = createMcpHandler(() => createServer(db, authInfo, definitions), {

@@ -13,7 +13,11 @@ process.env.MCP_ALLOW_LOOPBACK_REDIRECTS ||= "true"
 
 ;(async () => {
   // Imported after the environment defaults are set: the configuration is read when the modules load
-  const [{ createDb }, { route }, { SOURCE_IP_HEADER }] = await Promise.all([import("@/utils/db-setup"), import("../router"), import("../http")])
+  const [{ createDb }, { route }, { bufferBody, SOURCE_IP_HEADER }] = await Promise.all([
+    import("@/utils/db-setup"),
+    import("../router"),
+    import("../http"),
+  ])
   const db = await createDb("lumi-mcp-local")
 
   const server = http.createServer(async (req, res) => {
@@ -40,8 +44,10 @@ process.env.MCP_ALLOW_LOOPBACK_REDIRECTS ||= "true"
       const cookies = response.headers.getSetCookie()
       if (cookies.length) responseHeaders["set-cookie"] = cookies
 
+      // Buffered as in the Lambda, with the container's deadline for an SSE response that stays open
+      const body = await bufferBody(response, Date.now() + 5 * 60_000)
       res.writeHead(response.status, responseHeaders)
-      res.end(Buffer.from(await response.arrayBuffer()))
+      res.end(body)
     } catch (error) {
       console.error("Error handling local MCP request", error)
       if (!res.headersSent) res.writeHead(500, { "Content-Type": "application/json" })

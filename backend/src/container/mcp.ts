@@ -1,4 +1,5 @@
 import { Readable } from "node:stream"
+import { bufferBody } from "@/mcp/http"
 import { SOURCE_IP_HEADER } from "@/services/rateLimit"
 import { createDb } from "@/utils/db-setup"
 
@@ -10,6 +11,10 @@ import { handleShutdown, pathOf, sendHealth, SERVICE_POOL_OPTIONS, sourceIp, sta
 // (src/mcp/router.ts) on the installation's public origin (MCP_BASE_URL), which the reverse proxy forwards /mcp, /oauth/* and
 // /.well-known/oauth-* of to it. Its configuration comes from the environment; the Lambda's SSM secrets (MCP_SECRET_PARAMETERS)
 // don't apply. GET /health is unauthenticated (health.ts)
+
+// How long an SSE response is read before it is cut off (bufferBody): there is no gateway limit here, so it only ends a
+// stream that would otherwise stay open, such as a subscriptions/listen stream, and leaves slow tool calls alone
+const SSE_DEADLINE_MS = 5 * 60_000
 
 export async function startMcp() {
   // The router reads its configuration when its modules load, after the environment has been checked
@@ -47,8 +52,8 @@ export async function startMcp() {
     const cookies = response.headers.getSetCookie()
     if (cookies.length) responseHeaders["set-cookie"] = cookies
 
-    // MCP runs stateless with JSON responses, so they are buffered as in Lambda
-    const body = Buffer.from(await response.arrayBuffer())
+    // MCP runs stateless, so responses are buffered as in Lambda
+    const body = await bufferBody(response, Date.now() + SSE_DEADLINE_MS)
     res.writeHead(response.status, responseHeaders)
     res.end(body)
   })

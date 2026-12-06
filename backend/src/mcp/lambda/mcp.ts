@@ -1,11 +1,16 @@
 import { lambdaDb } from "@/utils/db-setup"
 import { GetParametersCommand, SSMClient } from "@aws-sdk/client-ssm"
-import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from "aws-lambda"
+import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2, Context } from "aws-lambda"
 
-import { SOURCE_IP_HEADER } from "../http"
+import { bufferBody, SOURCE_IP_HEADER } from "../http"
 
 // MCP server and its authorization server behind the HTTP API ($default stage, so the well-known documents are at the root).
-// Responses are buffered: MCP runs stateless with JSON responses, and every tool call fits the gateway's 30 s limit
+// Responses are buffered: MCP runs stateless, and every tool call fits the gateway's 30 s limit. An SSE response is only read
+// until shortly before the function or the gateway would time out (bufferBody), so a stream that stays open never hangs it
+
+// The HTTP API's integration timeout, and how long before it or the function's own timeout the response must be ready
+const GATEWAY_TIMEOUT_MS = 30_000
+const RESPONSE_MARGIN_MS = 2_000
 
 const { getDb, endRequest } = lambdaDb("lumi-mcp")
 
@@ -58,23 +63,54 @@ function toRequest(event: APIGatewayProxyEventV2) {
   })
 }
 
-async function toResult(response: Response): Promise<APIGatewayProxyStructuredResultV2> {
+async function toResult(response: Response, deadline: number): Promise<APIGatewayProxyStructuredResultV2> {
   const headers: Record<string, string> = {}
   response.headers.forEach((value, name) => {
     if (name !== "set-cookie") headers[name] = value
   })
 
-  return { statusCode: response.status, headers, cookies: response.headers.getSetCookie(), body: await response.text(), isBase64Encoded: false }
+  const body = (await bufferBody(response, deadline)).toString("utf8")
+  return { statusCode: response.status, headers, cookies: response.headers.getSetCookie(), body, isBase64Encoded: false }
 }
 
-export const handler = async (event: APIGatewayProxyEventV2): Promise<APIGatewayProxyStructuredResultV2> => {
+const MAX_LOGGED_BODY = 1024 * 1024
+const RPC_METHOD = /^[\w./-]{1,64}$/
+
+// The JSON-RPC method of an MCP request, for the logs: the modern protocol's Mcp-Method header, else the methods in the body
+// (a batch's, comma-separated). Client-supplied, so anything that isn't a plain method name is logged as "invalid"
+function rpcMethod(event: APIGatewayProxyEventV2) {
+  const header = Object.entries(event.headers ?? {}).find(([name]) => name.toLowerCase() === "mcp-method")?.[1]
+  let methods: unknown[] = header ? [header] : []
+  if (!header && event.body && event.body.length <= MAX_LOGGED_BODY) {
+    try {
+      const parsed: unknown = JSON.parse(event.isBase64Encoded ? Buffer.from(event.body, "base64").toString("utf8") : event.body)
+      methods = (Array.isArray(parsed) ? parsed : [parsed]).map((message) => (message as { method?: unknown } | null)?.method ?? "response")
+    } catch {
+      return "unparseable"
+    }
+  }
+  return methods.map((method) => (typeof method === "string" && RPC_METHOD.test(method) ? method : "invalid")).join(",") || "none"
+}
+
+export const handler = async (event: APIGatewayProxyEventV2, context: Context): Promise<APIGatewayProxyStructuredResultV2> => {
+  const started = Date.now()
+  const deadline = started + Math.min(context.getRemainingTimeInMillis(), GATEWAY_TIMEOUT_MS) - RESPONSE_MARGIN_MS
+  // Logged when the request starts too, so a request that never finishes can still be told apart
+  const { method, path } = event.requestContext.http
+  const description = `${method} ${path}${path === "/mcp" && method === "POST" ? ` ${rpcMethod(event)}` : ""}`
+  console.log(`[MCP]: ${description}`)
+
+  let statusCode = 500
   try {
     const [{ route }, db] = await Promise.all([getRouter(), getDb()])
-    return await toResult(await route(db, toRequest(event)))
+    const result = await toResult(await route(db, toRequest(event)), deadline)
+    statusCode = result.statusCode ?? 200
+    return result
   } catch (error) {
     console.error("[MCP]: Error preparing request", error)
     return { statusCode: 500, headers: { "content-type": "application/json" }, body: JSON.stringify({ error: "An error occurred." }) }
   } finally {
     await endRequest()
+    console.log(`[MCP]: ${description} ${statusCode} in ${Date.now() - started} ms`)
   }
 }
