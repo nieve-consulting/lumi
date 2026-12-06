@@ -229,6 +229,9 @@ export async function prepareProjectFromUrl(ctx: ServiceContext, input: z.infer<
       title = parsed.title
       article = parsed.text
     } catch (error) {
+      // Anything but a fetch failure (the page couldn't be read, or htmlPage couldn't be loaded) is logged, as the tool's answer
+      // only asks for the article text
+      if (!(error instanceof SafeFetchError)) console.error("Project draft article couldn't be read", error)
       const message = error instanceof SafeFetchError ? error.message : "The article could not be fetched."
       return emptyDraft(input.url, `${message} Ask the user to paste the article text and call this tool again with article_text.`, input.language)
     }
