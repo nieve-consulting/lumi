@@ -23,7 +23,7 @@ function rateLimited(retryAfterSeconds: number, jsonRpc: boolean) {
     : oauthError("too_many_requests", "Too many requests. Wait a minute and try again.", 429, headers)
 }
 
-async function dispatch(db: DbType, request: Request): Promise<Response> {
+async function dispatch(db: DbType, request: Request, listenDeadline: number | undefined): Promise<Response> {
   const url = new URL(request.url)
   const sourceIp = request.headers.get(SOURCE_IP_HEADER) || "unknown"
 
@@ -66,15 +66,16 @@ async function dispatch(db: DbType, request: Request): Promise<Response> {
     )
     if (!limit.allowed) return rateLimited(limit.retryAfterSeconds, true)
 
-    return serveMcp(db, request, authInfo)
+    return serveMcp(db, request, authInfo, listenDeadline)
   }
 
   return json({ error: "Not found" }, 404)
 }
 
-export async function route(db: DbType, request: Request): Promise<Response> {
+// listenDeadline (epoch ms): when an open subscriptions/listen stream is ended (serveMcp). The runtimes buffer the response
+export async function route(db: DbType, request: Request, { listenDeadline }: { listenDeadline?: number } = {}): Promise<Response> {
   try {
-    return await dispatch(db, request)
+    return await dispatch(db, request, listenDeadline)
   } catch (error) {
     console.error("[MCP]: Error handling request", request.method, new URL(request.url).pathname, error)
     return json({ error: "An error occurred." }, 500)

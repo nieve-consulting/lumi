@@ -13,7 +13,7 @@ process.env.MCP_ALLOW_LOOPBACK_REDIRECTS ||= "true"
 
 ;(async () => {
   // Imported after the environment defaults are set: the configuration is read when the modules load
-  const [{ createDb }, { route }, { bufferBody, SOURCE_IP_HEADER }] = await Promise.all([
+  const [{ createDb }, { route }, { LISTEN_DEADLINE_MS, SOURCE_IP_HEADER }] = await Promise.all([
     import("@/utils/db-setup"),
     import("../router"),
     import("../http"),
@@ -29,14 +29,21 @@ process.env.MCP_ALLOW_LOOPBACK_REDIRECTS ||= "true"
       headers.set(SOURCE_IP_HEADER, req.socket.remoteAddress || "local")
 
       const hasBody = req.method !== "GET" && req.method !== "HEAD"
+      // Aborted when the client goes away before the answer was sent, which ends the MCP exchange
+      const disconnected = new AbortController()
+      res.on("close", () => {
+        if (!res.writableFinished) disconnected.abort()
+      })
       const request = new Request(new URL(req.url || "/", process.env.MCP_BASE_URL), {
         method: req.method,
         headers,
         body: hasBody ? (Readable.toWeb(req) as ReadableStream) : undefined,
         duplex: "half",
+        signal: disconnected.signal,
       } as RequestInit)
 
-      const response = await route(db, request)
+      // Buffered as in the Lambda, so a subscriptions/listen stream is ended at the container's deadline
+      const response = await route(db, request, { listenDeadline: Date.now() + LISTEN_DEADLINE_MS })
       const responseHeaders: Record<string, string | string[]> = {}
       response.headers.forEach((value, name) => {
         if (name !== "set-cookie") responseHeaders[name] = value
@@ -44,8 +51,7 @@ process.env.MCP_ALLOW_LOOPBACK_REDIRECTS ||= "true"
       const cookies = response.headers.getSetCookie()
       if (cookies.length) responseHeaders["set-cookie"] = cookies
 
-      // Buffered as in the Lambda, with the container's deadline for an SSE response that stays open
-      const body = await bufferBody(response, Date.now() + 5 * 60_000)
+      const body = Buffer.from(await response.arrayBuffer())
       res.writeHead(response.status, responseHeaders)
       res.end(body)
     } catch (error) {

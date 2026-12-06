@@ -77,34 +77,9 @@ export async function readForm(request: Request, maxBytes?: number) {
   return new URLSearchParams(await readText(request, maxBytes))
 }
 
-// The response body, buffered for runtimes that can't stream it (the Lambda and the container). An SSE stream is read only
-// until deadline (epoch ms): one that never ends, such as a subscriptions/listen stream, would otherwise hold the request
-// until the runtime's timeout. Past the deadline the stream is cancelled and the events read so far are returned complete
-export async function bufferBody(response: Response, deadline: number): Promise<Buffer> {
-  const sse = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() === "text/event-stream"
-  if (!sse || !response.body) return Buffer.from(await response.arrayBuffer())
+// The largest MCP request body the server accepts (serveMcp), also the most the Lambda parses to log a request's method
+export const MAX_MCP_REQUEST_BYTES = 512 * 1024
 
-  const reader = response.body.getReader()
-  const chunks: Uint8Array[] = []
-  let timer: NodeJS.Timeout | undefined
-  const expired = new Promise<"expired">((resolve) => {
-    timer = setTimeout(() => resolve("expired"), Math.max(0, deadline - Date.now()))
-  })
-  try {
-    for (;;) {
-      const read = await Promise.race([reader.read(), expired])
-      if (read === "expired") {
-        await reader.cancel().catch(() => {})
-        const body = Buffer.concat(chunks)
-        // Cut after the last complete event, so the client never parses half of one
-        const end = body.lastIndexOf("\n\n")
-        console.warn(`[MCP]: Cut off an SSE response still open at its deadline after ${body.byteLength} bytes`)
-        return body.subarray(0, end === -1 ? 0 : end + 2)
-      }
-      if (read.done) return Buffer.concat(chunks)
-      chunks.push(read.value)
-    }
-  } finally {
-    clearTimeout(timer)
-  }
-}
+// How long the container and local servers keep a subscriptions/listen stream open before ending it (serveMcp): there is no
+// gateway limit there, and they buffer the response, so a stream that stayed open would hold the request forever
+export const LISTEN_DEADLINE_MS = 5 * 60_000

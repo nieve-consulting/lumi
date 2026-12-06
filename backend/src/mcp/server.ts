@@ -11,6 +11,7 @@ import { z } from "zod"
 import { teamAccess } from "./auth"
 import { SERVER_ICONS } from "./branding"
 import { CONTRACT_VERSION, SCOPES } from "./config"
+import { MAX_MCP_REQUEST_BYTES } from "./http"
 import { publicReadTools } from "./tools/publicReads"
 import { teamReadTools } from "./tools/teamReads"
 import type { LumiTool, ToolContext } from "./tools/types"
@@ -168,13 +169,29 @@ function createServer(db: DbType, authInfo: AuthInfo | undefined, { instructions
 
 // Serves one MCP request (Streamable HTTP, stateless). Tools emit no progress notifications, so each answer is a single message:
 // a JSON body for the modern protocol. The legacy protocol's stateless transport answers over an SSE stream that ends with
-// the result
-export async function serveMcp(db: DbType, request: Request, authInfo: AuthInfo | undefined) {
+// the result. Tool calls always run to completion: cutting one off would leave a write half done, frozen with the Lambda.
+//
+// A subscriptions/listen stream (modern protocol only, which requires the Mcp-Method header) is the one answer that can stay
+// open. It ends as soon as it is acknowledged while the server advertises no notifications, and in any case at listenDeadline
+// (epoch ms), when closing the handler ends it with its final "complete" result: the runtimes buffer the response, so it must end
+export async function serveMcp(db: DbType, request: Request, authInfo: AuthInfo | undefined, listenDeadline?: number) {
   const definitions = await definitionsFor(db)
   const handler = createMcpHandler(() => createServer(db, authInfo, definitions), {
-    maxRequestBodySize: 512 * 1024,
+    maxRequestBodySize: MAX_MCP_REQUEST_BYTES,
     onerror: (error) => console.warn("[MCP]: Request error:", error.message),
   })
 
-  return handler.fetch(request, { authInfo })
+  const response = await handler.fetch(request, { authInfo })
+  const listen = request.headers.get("mcp-method")?.trim() === "subscriptions/listen"
+  if (listenDeadline === undefined || !listen || !response.body) return response
+
+  const timer = setTimeout(
+    () => {
+      console.warn("[MCP]: Ended a subscriptions/listen stream still open at its deadline")
+      void handler.close()
+    },
+    Math.max(0, listenDeadline - Date.now())
+  )
+  const body = response.body.pipeThrough(new TransformStream({ flush: () => clearTimeout(timer) }))
+  return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
 }
