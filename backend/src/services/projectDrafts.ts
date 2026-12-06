@@ -1,6 +1,5 @@
 import { loadOpenAILLM, PROJECT_DRAFT_MODEL } from "@/ai/models"
 import { businessName } from "@/business"
-import { readHtmlPage } from "@/utils/htmlPage"
 import { safeFetch, SafeFetchError } from "@/utils/safeFetch"
 import { ChatPromptTemplate } from "@langchain/core/prompts"
 import { DEFAULT_LANGUAGE, LANGUAGE_NAMES, LANGUAGES, type Language } from "@lumi/shared-contracts/language"
@@ -142,7 +141,9 @@ Rules:
   ],
 ])
 
-function articleFromHtml(html: string) {
+// htmlPage is loaded on first use, so cheerio and turndown stay off the init path of every handler that bundles this service
+async function articleFromHtml(html: string) {
+  const { readHtmlPage } = await import("@/utils/htmlPage")
   const { ogTitle, title, markdown } = readHtmlPage(html)
   return { title: ogTitle ?? title ?? null, text: markdown }
 }
@@ -224,7 +225,7 @@ export async function prepareProjectFromUrl(ctx: ServiceContext, input: z.infer<
         accept: "text/html,application/xhtml+xml,text/plain;q=0.8",
       })
       finalUrl = page.url
-      const parsed = page.contentType.startsWith("text/plain") ? { title: null, text: page.body } : articleFromHtml(page.body)
+      const parsed = page.contentType.startsWith("text/plain") ? { title: null, text: page.body } : await articleFromHtml(page.body)
       title = parsed.title
       article = parsed.text
     } catch (error) {

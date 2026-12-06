@@ -1,4 +1,4 @@
-import { readHtmlPage, type PageAlternate } from "@/utils/htmlPage"
+import type { PageAlternate } from "@/utils/htmlPage"
 import { BaseDocumentLoader } from "@langchain/core/document_loaders/base"
 import { Document } from "@langchain/core/documents"
 
@@ -18,6 +18,8 @@ export class WebpageDocumentLoader extends BaseDocumentLoader {
   }
 
   async load(): Promise<Document[]> {
+    // Loaded on first use, so cheerio and turndown stay off the init path of the handlers that bundle this loader
+    const { readHtmlPage } = await import("@/utils/htmlPage")
     const { title, lang, alternates, markdown: text } = readHtmlPage(this.html)
     this.title = title
     this.lang = lang
