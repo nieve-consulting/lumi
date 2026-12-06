@@ -76,3 +76,10 @@ export async function readText(request: Request, maxBytes = 16 * 1024) {
 export async function readForm(request: Request, maxBytes?: number) {
   return new URLSearchParams(await readText(request, maxBytes))
 }
+
+// The largest MCP request body the server accepts (serveMcp), also the most the Lambda parses to log a request's method
+export const MAX_MCP_REQUEST_BYTES = 512 * 1024
+
+// How long the container and local servers keep a subscriptions/listen stream open before ending it (serveMcp): there is no
+// gateway limit there, and they buffer the response, so a stream that stayed open would hold the request forever
+export const LISTEN_DEADLINE_MS = 5 * 60_000

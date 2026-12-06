@@ -1,4 +1,5 @@
 import { Readable } from "node:stream"
+import { LISTEN_DEADLINE_MS } from "@/mcp/http"
 import { SOURCE_IP_HEADER } from "@/services/rateLimit"
 import { createDb } from "@/utils/db-setup"
 
@@ -31,15 +32,21 @@ export async function startMcp() {
 
     const method = req.method || "GET"
     const hasBody = method !== "GET" && method !== "HEAD"
+    // Aborted when the client goes away before the answer was sent, which ends the MCP exchange
+    const disconnected = new AbortController()
+    res.on("close", () => {
+      if (!res.writableFinished) disconnected.abort()
+    })
     // Streamed, so the router's own body limits apply as it reads
     const request = new Request(new URL(req.url || "/", baseUrl), {
       method,
       headers,
       body: hasBody ? (Readable.toWeb(req) as ReadableStream) : undefined,
       duplex: "half",
+      signal: disconnected.signal,
     } as RequestInit)
 
-    const response = await route(db, request)
+    const response = await route(db, request, { listenDeadline: Date.now() + LISTEN_DEADLINE_MS })
     const responseHeaders: Record<string, string | string[]> = {}
     response.headers.forEach((value, name) => {
       if (name !== "set-cookie") responseHeaders[name] = value
@@ -47,7 +54,7 @@ export async function startMcp() {
     const cookies = response.headers.getSetCookie()
     if (cookies.length) responseHeaders["set-cookie"] = cookies
 
-    // MCP runs stateless with JSON responses, so they are buffered as in Lambda
+    // MCP runs stateless, so responses are buffered as in Lambda
     const body = Buffer.from(await response.arrayBuffer())
     res.writeHead(response.status, responseHeaders)
     res.end(body)
