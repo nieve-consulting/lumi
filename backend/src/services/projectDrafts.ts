@@ -1,6 +1,5 @@
 import { loadOpenAILLM, PROJECT_DRAFT_MODEL } from "@/ai/models"
 import { businessName } from "@/business"
-import { readHtmlPage } from "@/utils/htmlPage"
 import { safeFetch, SafeFetchError } from "@/utils/safeFetch"
 import { ChatPromptTemplate } from "@langchain/core/prompts"
 import { DEFAULT_LANGUAGE, LANGUAGE_NAMES, LANGUAGES, type Language } from "@lumi/shared-contracts/language"
@@ -142,7 +141,9 @@ Rules:
   ],
 ])
 
-function articleFromHtml(html: string) {
+// htmlPage is loaded on first use, so cheerio and turndown stay off the init path of every handler that bundles this service
+async function articleFromHtml(html: string) {
+  const { readHtmlPage } = await import("@/utils/htmlPage")
   const { ogTitle, title, markdown } = readHtmlPage(html)
   return { title: ogTitle ?? title ?? null, text: markdown }
 }
@@ -224,10 +225,13 @@ export async function prepareProjectFromUrl(ctx: ServiceContext, input: z.infer<
         accept: "text/html,application/xhtml+xml,text/plain;q=0.8",
       })
       finalUrl = page.url
-      const parsed = page.contentType.startsWith("text/plain") ? { title: null, text: page.body } : articleFromHtml(page.body)
+      const parsed = page.contentType.startsWith("text/plain") ? { title: null, text: page.body } : await articleFromHtml(page.body)
       title = parsed.title
       article = parsed.text
     } catch (error) {
+      // Anything but a fetch failure (the page couldn't be read, or htmlPage couldn't be loaded) is logged, as the tool's answer
+      // only asks for the article text
+      if (!(error instanceof SafeFetchError)) console.error("Project draft article couldn't be read", error)
       const message = error instanceof SafeFetchError ? error.message : "The article could not be fetched."
       return emptyDraft(input.url, `${message} Ask the user to paste the article text and call this tool again with article_text.`, input.language)
     }
