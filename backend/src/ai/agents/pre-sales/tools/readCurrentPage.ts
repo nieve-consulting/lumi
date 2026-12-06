@@ -49,7 +49,9 @@ export async function readPage(pageUrl: string, signal?: AbortSignal): Promise<P
   let text: string
   try {
     text = (await new WebpageDocumentLoader(html, pageUrl).load())[0]?.pageContent ?? ""
-  } catch {
+  } catch (error) {
+    // Logged without the page's address, which may name the visitor's own page (see readCurrentPageTool)
+    console.error("read_current_page couldn't read a page's HTML", error)
     return { ok: false, reason: "the HTML couldn't be parsed" }
   }
   if (!text) return { ok: false, reason: "the page has no text" }
