@@ -1,7 +1,7 @@
 import { WEBSITE_CRAWL_PURPOSE, type AdminPurpose } from "@lumi/shared-contracts/usage"
 
 // OpenAI model for the admin editor "help improve" completion, same as WRITING_MODEL in backend/src/ai/models.ts
-export const WRITING_MODEL = { model: "gpt-6.1-sol", reasoningEffort: "low" } as const
+export const WRITING_MODEL = { model: "gpt-6.2-sol", reasoningEffort: "low" } as const
 
 // Labels of the admin's model calls, one per purpose
 const ADMIN_PURPOSE_LABELS: Record<AdminPurpose, string> = {

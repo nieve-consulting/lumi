@@ -10,6 +10,8 @@ interface ModelPrice {
 
 const MODEL_PRICES: Record<string, ModelPrice> = {
   "gpt-6-luna": { input: 0.1, cachedInput: 0.01, cacheWrite: 0.125, output: 0.5 },
+  "gpt-6.2-sol": { input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10 },
+  // Previous writing model, kept so usage recorded before the switch to gpt-6.2-sol still has a cost
   "gpt-6.1-sol": { input: 2, cachedInput: 0.1, cacheWrite: 2.5, output: 10 },
   // Embeddings only bill input tokens: website search queries and the crawler's vectors (see LumiVectorStore), and the
   // crawler's semantic chunking

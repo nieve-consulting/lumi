@@ -14,7 +14,7 @@ export interface ModelConfig {
 // Model metadata key the usage handler reads the purpose from
 export const PURPOSE_METADATA_KEY = "lumi_purpose"
 
-// OpenAI models used across Lumi. GPT-6.1 Sol does not support the "none" reasoning effort.
+// OpenAI models used across Lumi. GPT-6.2 Sol does not support the "none" reasoning effort.
 // Add each model's prices to pricing.ts so its calls count towards the conversation costs shown in the admin
 
 // Pre-sales agent replies and tool calls
@@ -30,7 +30,7 @@ export const QUERY_MODEL: ModelConfig = { model: "gpt-6-luna", reasoningEffort: 
 export const PROJECT_DRAFT_MODEL: ModelConfig = { model: "gpt-6-luna", reasoningEffort: "low", purpose: "extraction" }
 
 // Admin writing tasks: conversation summaries and article improvements
-export const WRITING_MODEL: ModelConfig = { model: "gpt-6.1-sol", reasoningEffort: "low", purpose: "writing" }
+export const WRITING_MODEL: ModelConfig = { model: "gpt-6.2-sol", reasoningEffort: "low", purpose: "writing" }
 
 // Temperature is left at the default because reasoning models may reject other values.
 // OpenAI writes each prompt to its cache by default, and on GPT-5.6+ models a cache write costs 1.25x the input rate.
