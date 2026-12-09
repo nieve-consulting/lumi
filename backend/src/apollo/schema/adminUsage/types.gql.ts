@@ -3,7 +3,7 @@ export const adminUsageTypeDefs = /* GraphQL */ `
   input AdminUsageInput {
     "What the call was for, as its Langfuse trace name: translate-record (record translation) or improve-text (the Markdown editor's writing assistant)"
     purpose: String!
-    "The model called, e.g. gpt-6.1-sol"
+    "The model called, e.g. gpt-6.2-sol"
     model: String!
     "Email of the admin who made the call"
     adminEmail: String!

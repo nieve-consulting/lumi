@@ -44,7 +44,7 @@ export type AdminUsageInput = {
   cachedInputTokens?: InputMaybe<Scalars['Int']['input']>;
   /** Input tokens, including cached and cache write tokens */
   inputTokens: Scalars['Int']['input'];
-  /** The model called, e.g. gpt-6.1-sol */
+  /** The model called, e.g. gpt-6.2-sol */
   model: Scalars['String']['input'];
   /** Output tokens, including reasoning tokens */
   outputTokens: Scalars['Int']['input'];
